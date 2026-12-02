@@ -114,7 +114,9 @@ fn main() {
             ai::ai_key_saved,
             ai::save_ai_key,
             ai::remove_ai_key,
-            ai::ai_chat
+            ai::ai_provider_status,
+            ai::ai_chat,
+            ai::ai_test
         ])
         .run(tauri::generate_context!())
         .expect("error while running Memobot");

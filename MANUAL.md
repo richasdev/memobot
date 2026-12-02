@@ -40,9 +40,13 @@ Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barr
 
 ## Mini chat com o Memo
 
-Abra pelo mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Na engrenagem, conecte sua chave da API da OpenAI; o Memobot guarda a chave no Chaves do macOS. O modelo padrão é `gpt-4.1-mini`. Em desenvolvimento, `OPENAI_API_KEY` e `MEMOBOT_OPENAI_MODEL` também podem ser definidos no ambiente. O uso da API pode gerar cobranças conforme [os preços da OpenAI](https://platform.openai.com/pricing).
+Abra pelo mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Clique no nome do provedor no topo do chat. Para OpenAI, Anthropic, Google Gemini, OpenRouter, Groq ou Mistral, salve uma chave de API, escolha o modelo e clique em **Usar este**. Cada chave fica separada no Chaves do macOS. **Testar** envia uma mensagem curta ao modelo e está sujeito à cobrança da API.
 
-Envie com Enter e use Shift+Enter para pular uma linha. Marque **Usar página** para enviar o conteúdo da página aberta à OpenAI junto com a pergunta. As respostas podem ser copiadas ou inseridas na página. Use **Nova conversa** para limpar o histórico do painel.
+Para Ollama ou LM Studio, inicie o servidor no próprio computador e informe o modelo instalado. O endereço deve usar `localhost`, `127.0.0.1` ou `[::1]`.
+
+Assinaturas elegíveis podem fornecer créditos. Primeiro vincule o plano à organização de API no provedor, depois use uma chave dessa organização no Memo. Consulte as condições para [ChatGPT Pro e Business](https://developers.openai.com/api/docs/guides/chatgpt-api-credits) e [Claude Max, Ultra e Team](https://support.claude.com/en/articles/8977456-how-do-i-pay-for-my-claude-api-usage).
+
+Envie com Enter e use Shift+Enter para pular uma linha. **Usar página** anexa o conteúdo da página aberta à próxima mensagem. Você pode copiar ou inserir a resposta na nota. Trocar de provedor inicia uma conversa nova.
 
 ## Banco local
 

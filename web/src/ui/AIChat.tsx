@@ -1,15 +1,15 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { Mascot, type MascotMood } from "./Mascot";
+import { ProviderSettings, loadStatus, ready, unavailable } from "./ProviderSettings";
+import { type AISettings, baseUrlFor, loadSettings, providerById } from "./providers";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string; error?: boolean };
 export type ChatContext = { title: string; content: string } | null;
 
-/** Contrato com o back-end: comando Tauri `ai_chat` recebe
- *  { messages: {role, content}[], context: {title, content} | null } e devolve o texto da resposta. */
-const defaultAsk = async (messages: ChatMessage[], context: ChatContext): Promise<string> => {
+const defaultAsk = async (messages: ChatMessage[], context: ChatContext, ai: AISettings = loadSettings()): Promise<string> => {
   if (!("__TAURI_INTERNALS__" in window)) throw new Error("A IA funciona no app desktop.");
-  return invoke<string>("ai_chat", { messages: messages.map(({ role, content }) => ({ role, content })), context });
+  return invoke<string>("ai_chat", { messages: messages.map(({ role, content }) => ({ role, content })), context, provider: ai.provider, model: ai.models[ai.provider], baseUrl: baseUrlFor(ai) });
 };
 
 const suggestions = ["Resumir esta página", "Listar tarefas", "Sugerir um título"];
@@ -24,27 +24,44 @@ export function AIChat(props: { context: () => ChatContext; onInsert?: (text: st
   const [mood, setMood] = createSignal<MascotMood>("idle");
   const [copied, setCopied] = createSignal<number | null>(null);
   const [settings, setSettings] = createSignal(false);
-  const [keyAvailable, setKeyAvailable] = createSignal(false);
-  const [keySaved, setKeySaved] = createSignal(false);
-  const [apiKey, setApiKey] = createSignal("");
-  const [keyError, setKeyError] = createSignal("");
+  const [ai, setAi] = createSignal<AISettings>(loadSettings());
+  const [status, setStatus] = createSignal(unavailable);
+  const connected = () => ready(status(), providerById(ai().provider));
+  const updateSettings = (next: AISettings) => {
+    if (next.provider !== ai().provider) {
+      setMessages([]);
+      setCopied(null);
+      setIncludePage(false);
+      clearTimeout(moodTimer);
+      setMood("idle");
+    }
+    setAi(next);
+  };
   let inputRef!: HTMLTextAreaElement;
   let listRef!: HTMLDivElement;
   let moodTimer: ReturnType<typeof setTimeout> | undefined;
 
   const scrollDown = () => requestAnimationFrame(() => listRef?.scrollTo({ top: listRef.scrollHeight, behavior: "smooth" }));
   const flashMood = (m: MascotMood) => { setMood(m); clearTimeout(moodTimer); moodTimer = setTimeout(() => setMood("idle"), 2200); };
-  const toggle = (value = !open()) => { setOpen(value); if (value) requestAnimationFrame(() => inputRef?.focus()); };
+  const toggle = (value = !open()) => {
+    setOpen(value);
+    if (value) {
+      void loadStatus().then(setStatus);
+      requestAnimationFrame(() => inputRef?.focus());
+    } else {
+      setSettings(false);
+    }
+  };
   const autosize = () => { if (!inputRef) return; inputRef.style.height = "auto"; inputRef.style.height = `${Math.min(inputRef.scrollHeight, 140)}px`; };
 
   const send = async (text = draft()) => {
-    const content = text.trim(); if (!content || busy()) return;
+    const content = text.trim(); if (!content || busy() || settings()) return;
     const context = includePage() ? props.context() : null;
     const history = [...messages().filter((m) => !m.error).slice(-23), { role: "user" as const, content }];
     setIncludePage(false);
     setMessages([...messages(), { role: "user", content }]); setDraft(""); autosize(); setBusy(true); setMood("thinking"); scrollDown();
     try {
-      const reply = await (props.ask ?? defaultAsk)(history, context);
+      const reply = await (props.ask ?? defaultAsk)(history, context, ai());
       setMessages((m) => [...m, { role: "assistant", content: reply }]); flashMood("happy");
     } catch (error) {
       const message = typeof error === "string" ? error : error instanceof Error ? error.message : "Não consegui responder.";
@@ -56,26 +73,7 @@ export function AIChat(props: { context: () => ChatContext; onInsert?: (text: st
 
   const copy = async (text: string, index: number) => { try { await navigator.clipboard.writeText(text); setCopied(index); setTimeout(() => setCopied(null), 1200); } catch { /* clipboard indisponível */ } };
 
-  const saveKey = async () => {
-    if (!apiKey().trim()) return;
-    setKeyError("");
-    try {
-      await invoke("save_ai_key", { apiKey: apiKey().trim() });
-      setApiKey(""); setKeyAvailable(true); setKeySaved(true); setSettings(false);
-    } catch (error) { setKeyError(typeof error === "string" ? error : "Não foi possível salvar a chave."); }
-  };
-
-  const removeKey = async () => {
-    setKeyError("");
-    try { await invoke("remove_ai_key"); setKeySaved(false); setKeyAvailable(false); }
-    catch (error) { setKeyError(typeof error === "string" ? error : "Não foi possível remover a chave."); }
-  };
-
   onMount(() => {
-    if ("__TAURI_INTERNALS__" in window) {
-      void invoke<boolean>("ai_key_available").then(setKeyAvailable).catch(() => setKeyAvailable(false));
-      void invoke<boolean>("ai_key_saved").then(setKeySaved).catch(() => setKeySaved(false));
-    }
     const keys = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); toggle(); }
       else if (e.key === "Escape" && open() && !document.querySelector(".modal-backdrop")) { toggle(false); }
@@ -97,27 +95,18 @@ export function AIChat(props: { context: () => ChatContext; onInsert?: (text: st
             </label>
           </Show>
           <div class="ai-head-actions">
-            <button class="icon-button" title="Configurar IA" aria-label="Configurar IA" onClick={() => setSettings((value) => !value)}>⚙</button>
+            <button class="ai-provider" title="Trocar provedor de IA" aria-label={`Provedor: ${providerById(ai().provider).name}. Trocar`} disabled={busy()} onClick={() => setSettings((value) => !value)}><i classList={{ off: !connected() }}/>{providerById(ai().provider).short}</button>
             <Show when={messages().length}><button class="icon-button" title="Nova conversa" aria-label="Nova conversa" disabled={busy()} onClick={() => { setMessages([]); setMood("idle"); inputRef?.focus(); }}>↺</button></Show>
             <button class="icon-button" title="Fechar (Esc)" aria-label="Fechar chat" onClick={() => toggle(false)}>×</button>
           </div>
         </header>
 
         <Show when={settings()}>
-          <section class="ai-settings" aria-label="Configurar conexão com IA">
-            <strong>Conectar OpenAI</strong>
-            <label>Chave da API<input type="password" value={apiKey()} onInput={(event) => setApiKey(event.currentTarget.value)} placeholder={keyAvailable() ? "Chave já conectada" : "sk-…"} autocomplete="off"/></label>
-            <div class="ai-settings-actions">
-              <Show when={keySaved()}><button class="ai-remove-key" onClick={() => void removeKey()}>Remover</button></Show>
-              <button class="ai-save-key" disabled={!apiKey().trim()} onClick={() => void saveKey()}>Salvar chave</button>
-            </div>
-            <p>A chave fica no Chaves do macOS. O chat envia mensagens à OpenAI ao responder.</p>
-            <Show when={keyError()}><span class="ai-key-error" role="alert">{keyError()}</span></Show>
-          </section>
+          <ProviderSettings settings={ai()} onChange={updateSettings} onClose={() => { setSettings(false); requestAnimationFrame(() => inputRef?.focus()); }} onStatus={setStatus}/>
         </Show>
 
-        <Show when={!keyAvailable() && !settings()}>
-          <button class="ai-connect-prompt" onClick={() => setSettings(true)}>Conectar uma chave da OpenAI</button>
+        <Show when={!connected() && !settings()}>
+          <button class="ai-connect-prompt" disabled={busy()} onClick={() => setSettings(true)}>Conectar {providerById(ai().provider).name}</button>
         </Show>
 
         <div class="ai-list" ref={listRef} aria-live="polite">
