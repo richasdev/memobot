@@ -4,12 +4,62 @@ use std::{env, sync::OnceLock, time::Duration};
 
 const OPENAI_CHAT_URL: &str = "https://api.openai.com/v1/chat/completions";
 const DEFAULT_MODEL: &str = "gpt-4.1-mini";
+const KEYRING_SERVICE: &str = "dev.uemura.memobot";
+const KEYRING_ACCOUNT: &str = "openai-api-key";
 const MAX_HISTORY: usize = 24;
 const MAX_MESSAGE_CHARS: usize = 8_000;
 const MAX_PAGE_CHARS: usize = 30_000;
 
 #[derive(Default)]
 pub struct ChatClient(OnceLock<Result<Client, reqwest::Error>>);
+
+fn stored_api_key() -> Option<String> {
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        .ok()
+        .and_then(|entry| entry.get_password().ok())
+        .filter(|key| !key.trim().is_empty())
+}
+
+fn api_key() -> Option<String> {
+    stored_api_key().or_else(|| {
+        env::var("OPENAI_API_KEY")
+            .ok()
+            .filter(|key| !key.trim().is_empty())
+    })
+}
+
+#[tauri::command]
+pub fn ai_key_available() -> bool {
+    api_key().is_some()
+}
+
+#[tauri::command]
+pub fn ai_key_saved() -> bool {
+    stored_api_key().is_some()
+}
+
+#[tauri::command]
+pub fn save_ai_key(api_key: String) -> Result<(), String> {
+    let key = api_key.trim();
+    if key.is_empty() {
+        return Err("Informe uma chave da API.".into());
+    }
+    keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT)
+        .map_err(|_| "Não foi possível abrir o Chaves do macOS.".to_string())?
+        .set_password(key)
+        .map_err(|_| "Não foi possível salvar a chave no Chaves do macOS.".to_string())
+}
+
+#[tauri::command]
+pub fn remove_ai_key() -> Result<(), String> {
+    if let Ok(entry) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT) {
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => {}
+            Err(_) => return Err("Não foi possível remover a chave do Chaves do macOS.".into()),
+        }
+    }
+    Ok(())
+}
 
 impl ChatClient {
     fn get(&self) -> Result<&Client, String> {
@@ -76,10 +126,8 @@ pub async fn ai_chat(
         return Err("A mensagem pode ter até 8.000 caracteres.".into());
     }
 
-    let key = env::var("OPENAI_API_KEY").unwrap_or_default();
-    if key.trim().is_empty() {
-        return Err("Configure a variável OPENAI_API_KEY e reabra o Memobot.".into());
-    }
+    let key = api_key()
+        .ok_or_else(|| "Conecte sua chave da OpenAI nas configurações do chat.".to_string())?;
     let model = env::var("MEMOBOT_OPENAI_MODEL")
         .ok()
         .filter(|value| !value.trim().is_empty())

@@ -9,6 +9,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 memobot-core.workspace = true
+keyring = "4.2"
 reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls"] }
 serde.workspace = true
 serde_json.workspace = true

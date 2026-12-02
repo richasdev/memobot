@@ -31,9 +31,9 @@ Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barr
 
 ## Mini chat com o Memo
 
-Abra o Memobot desktop com `OPENAI_API_KEY` definida no ambiente. Em desenvolvimento, inicie `npm run tauri dev` no mesmo terminal. O modelo padrão é `gpt-4.1-mini`. Use `MEMOBOT_OPENAI_MODEL` para selecionar outro modelo compatível com Chat Completions.
+Abra pelo mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Na engrenagem, conecte sua chave da API da OpenAI; o Memobot guarda a chave no Chaves do macOS. O modelo padrão é `gpt-4.1-mini`. Em desenvolvimento, `OPENAI_API_KEY` e `MEMOBOT_OPENAI_MODEL` também podem ser definidos no ambiente. O uso da API pode gerar cobranças conforme [os preços da OpenAI](https://platform.openai.com/pricing).
 
-Clique no mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Envie com Enter e use Shift+Enter para pular uma linha. Marque **Usar página** para enviar o conteúdo da página aberta à OpenAI junto com a próxima pergunta. As respostas podem ser copiadas ou inseridas na página. Use **Nova conversa** para limpar o histórico do painel.
+Envie com Enter e use Shift+Enter para pular uma linha. Marque **Usar página** para enviar o conteúdo da página aberta à OpenAI junto com a pergunta. As respostas podem ser copiadas ou inseridas na página. Use **Nova conversa** para limpar o histórico do painel.
 
 ## Banco local
 

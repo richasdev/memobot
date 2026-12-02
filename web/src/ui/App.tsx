@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Page } from "./types";
+import { AIChat } from "./AIChat";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -130,6 +131,7 @@ export default function App() {
         <article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={slashMenu()}><div class="slash-menu" role="menu"><strong>Blocos</strong><For each={[["Texto", ""], ["Título 1", "# "], ["Título 2", "## "], ["Título 3", "### "], ["Tarefa", "- [ ] "], ["Lista", "- "], ["Lista numerada", "1. "], ["Citação", "> "], ["Código", "```\n\n```"], ["Divisor", "---\n\n"]]}>{([label, value]) => <button role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span>{label}</span><kbd>{value.split("\n")[0].trim() || "↵"}</kbd></button>}</For></div></Show><textarea ref={editorRef} class="content-input" value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); }} onKeyDown={addMarkdown} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={false}/></article>
       </Show>
     </section>
+    <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={deleteId()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDeleteId(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Excluir página?</h2><p>Subpáginas também serão excluídas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setDeleteId(null)}>Cancelar</button><button class="danger" onClick={() => void remove()}>Excluir</button></div></section></div></Show>
   </main>;
 }

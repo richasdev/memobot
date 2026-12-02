@@ -85,9 +85,19 @@ fn main() {
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| {
                     #[cfg(target_os = "macos")]
-                    { app.path().home_dir().expect("home directory").join("Library/Application Support/Memobot/memobot.db") }
+                    {
+                        app.path()
+                            .home_dir()
+                            .expect("home directory")
+                            .join("Library/Application Support/Memobot/memobot.db")
+                    }
                     #[cfg(not(target_os = "macos"))]
-                    { app.path().app_data_dir().expect("application data directory").join("memobot.db") }
+                    {
+                        app.path()
+                            .app_data_dir()
+                            .expect("application data directory")
+                            .join("memobot.db")
+                    }
                 });
             let store = Store::open(path).expect("open local notes database");
             app.manage(AppState(Mutex::new(store)));
@@ -100,6 +110,10 @@ fn main() {
             update_page,
             delete_page,
             search_pages,
+            ai::ai_key_available,
+            ai::ai_key_saved,
+            ai::save_ai_key,
+            ai::remove_ai_key,
             ai::ai_chat
         ])
         .run(tauri::generate_context!())
