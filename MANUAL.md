@@ -25,6 +25,15 @@ Edite o título e escreva o conteúdo como Markdown no campo da página. As alte
 
 No editor, digite `/` no início de uma página vazia para escolher um bloco, como título, lista, tarefa, citação ou código. Alguns atalhos de Markdown são reconhecidos ao digitar o marcador seguido de espaço: `#`, `##`, `###`, `-`, `1.`, `[]` e `>`.
 
+## Tabelas, gráficos e matemática
+
+Digite `/` em uma linha vazia para inserir um bloco. Clique em **Ler** ou use `⌘E` (`Ctrl+E`) para ver os resultados.
+
+- **Tabelas** com modelos simples, de planejamento e de orçamento. As fórmulas começam com `=`. A primeira linha abaixo do cabeçalho é a linha 1. Use `=B1*C1` ou `=soma(D1:D2)`.
+- **Gráficos** de barras, barras horizontais, linhas, área, pizza e rosca. Em cada linha, escreva o rótulo e os valores. Use `Jan: 10; 20` para duas séries e `series: Loja; Site` para nomeá-las.
+- **Contas** com porcentagem, variáveis e funções. Use vírgula decimal em `12,5 * 10%` e ponto e vírgula entre argumentos, como em `media(10; 20)`. `total` soma o grupo desde a última linha em branco.
+- **Fórmulas** em LaTeX. Use `$x^2$` no texto ou o bloco **Fórmula** para exibir a expressão em destaque.
+
 ## Tema
 
 Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barra lateral. A escolha fica salva neste app.
