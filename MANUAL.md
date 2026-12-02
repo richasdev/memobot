@@ -1,0 +1,69 @@
+# Manual do Memobot
+
+## Abrir em desenvolvimento
+
+Na pasta do projeto, instale as dependências e inicie o app desktop:
+
+```sh
+npm install
+npm run tauri dev
+```
+
+Para abrir apenas a interface no navegador, use `npm run dev`. Essa prévia salva as páginas no `localStorage` do navegador.
+
+## Páginas
+
+- **Criar:** clique em **Nova página** ou use `⌘N` (macOS; `Ctrl+N` também funciona). A página começa como “Sem título”.
+- **Criar subpágina:** clique no `＋` ao lado da página que será a página-pai.
+- **Pesquisar:** clique em **Buscar** ou use `⌘K` (`Ctrl+K`). A busca considera títulos e conteúdo.
+- **Navegar:** selecione uma página na barra lateral; use a seta para recolher ou expandir suas subpáginas.
+- **Alternar a barra lateral:** `⌘\` (`Ctrl+\`).
+
+## Escrever e salvar
+
+Edite o título e escreva o conteúdo como Markdown no campo da página. As alterações são salvas automaticamente após uma breve pausa; `⌘S` (`Ctrl+S`) salva imediatamente.
+
+No editor, digite `/` no início de uma página vazia para escolher um bloco, como título, lista, tarefa, citação ou código. Alguns atalhos de Markdown são reconhecidos ao digitar o marcador seguido de espaço: `#`, `##`, `###`, `-`, `1.`, `[]` e `>`.
+
+## Tema
+
+Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barra lateral. A escolha fica salva neste app.
+
+## Banco local
+
+No macOS, o app e o servidor MCP usam o mesmo banco SQLite:
+
+```text
+~/Library/Application Support/Memobot/memobot.db
+```
+
+## Conectar o MCP ao Claude
+
+Compile o servidor MCP na pasta do projeto:
+
+```sh
+cargo build --release -p memobot-mcp
+```
+
+O executável ficará em `target/release/memobot-mcp`. Adicione-o à configuração MCP do Claude Desktop (`claude_desktop_config.json`), usando caminhos absolutos:
+
+```json
+{
+  "mcpServers": {
+    "memobot": {
+      "command": "/caminho/absoluto/memobot/target/release/memobot-mcp",
+      "env": {
+        "MEMOBOT_DB_PATH": "/Users/SEU_USUARIO/Library/Application Support/Memobot/memobot.db"
+      }
+    }
+  }
+}
+```
+
+Alternativamente, com o Claude CLI instalado, registre o servidor pelo terminal:
+
+```sh
+claude mcp add memobot -- /caminho/absoluto/memobot/target/release/memobot-mcp
+```
+
+Para usar o mesmo banco do app, configure `MEMOBOT_DB_PATH` também na entrada criada pelo CLI. Reinicie o Claude após atualizar a configuração.
