@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod ai;
+
 use memobot_core::{Page, Store};
 use std::sync::Mutex;
 use tauri::Manager;
@@ -78,6 +80,7 @@ fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
+            app.manage(ai::ChatClient::default());
             let path = std::env::var_os("MEMOBOT_DB_PATH")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| {
@@ -96,7 +99,8 @@ fn main() {
             create_page,
             update_page,
             delete_page,
-            search_pages
+            search_pages,
+            ai::ai_chat
         ])
         .run(tauri::generate_context!())
         .expect("error while running Memobot");

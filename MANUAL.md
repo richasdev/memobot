@@ -29,6 +29,12 @@ No editor, digite `/` no início de uma página vazia para escolher um bloco, co
 
 Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barra lateral. A escolha fica salva neste app.
 
+## Mini chat com o Memo
+
+Abra o Memobot desktop com `OPENAI_API_KEY` definida no ambiente. Em desenvolvimento, inicie `npm run tauri dev` no mesmo terminal. O modelo padrão é `gpt-4.1-mini`. Use `MEMOBOT_OPENAI_MODEL` para selecionar outro modelo compatível com Chat Completions.
+
+Clique no mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Envie com Enter e use Shift+Enter para pular uma linha. Marque **Usar página** para enviar o conteúdo da página aberta à OpenAI junto com a próxima pergunta. As respostas podem ser copiadas ou inseridas na página. Use **Nova conversa** para limpar o histórico do painel.
+
 ## Banco local
 
 No macOS, o app e o servidor MCP usam o mesmo banco SQLite:
