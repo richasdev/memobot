@@ -1,4 +1,4 @@
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{path::Path, time::Duration};
 use thiserror::Error;
@@ -198,6 +198,28 @@ impl Store {
             INSERT OR IGNORE INTO schema_migrations(version) VALUES (1);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
             INSERT OR IGNORE INTO settings(key, value) VALUES ('module.checklist','false'), ('module.goals','false'), ('module.studies','false'), ('module.finance','false');")?;
+        let needs_search_rows = |conn: &Connection| {
+            conn.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=2)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if needs_search_rows(&conn)? {
+            let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            if needs_search_rows(&tx)? {
+                tx.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS page_search_rows (
+                        page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                        fts_rowid INTEGER NOT NULL
+                    );
+                    INSERT OR REPLACE INTO page_search_rows(page_id, fts_rowid)
+                        SELECT f.page_id, f.rowid FROM pages_fts f JOIN pages p ON p.id=f.page_id;
+                    INSERT INTO schema_migrations(version) VALUES (2);",
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
@@ -221,16 +243,20 @@ impl Store {
     }
 
     pub fn create_page(&self, title: &str, parent_id: Option<&str>, content: &str) -> Result<Page> {
+        let tx = self.write_transaction()?;
         if let Some(parent) = parent_id {
-            self.get_page(parent)?;
+            self.require_page(parent)?;
         }
         let id = uuid::Uuid::new_v4().to_string();
-        self.conn.execute(
-            "INSERT INTO pages(id,parent_id,title,content) VALUES (?1,?2,?3,?4)",
+        let page = tx.query_row(
+            "INSERT INTO pages(id,parent_id,title,content) VALUES (?1,?2,?3,?4)
+             RETURNING id,parent_id,title,content,updated_at",
             params![id, parent_id, title, content],
+            row_page,
         )?;
-        self.sync_fts(&id, title, content)?;
-        self.get_page(&id)
+        self.insert_search_row(&id, title, content)?;
+        tx.commit()?;
+        Ok(page)
     }
 
     pub fn update_page(
@@ -240,30 +266,66 @@ impl Store {
         content: Option<&str>,
         parent_id: Option<Option<&str>>,
     ) -> Result<Page> {
-        let old = self.get_page(id)?;
+        let tx = self.write_transaction()?;
+        let page = self.update_page_data(self.get_page(id)?, title, content, parent_id)?;
+        tx.commit()?;
+        Ok(page)
+    }
+
+    fn update_page_data(
+        &self,
+        old: Page,
+        title: Option<&str>,
+        content: Option<&str>,
+        parent_id: Option<Option<&str>>,
+    ) -> Result<Page> {
         let next_parent = parent_id.unwrap_or(old.parent_id.as_deref());
-        if let Some(parent) = next_parent {
-            if parent == id || self.is_descendant(parent, id)? {
-                return Err(CoreError::Cycle);
+        let parent_changed = next_parent != old.parent_id.as_deref();
+        if parent_changed {
+            if let Some(parent) = next_parent {
+                if parent == old.id || self.is_descendant(parent, &old.id)? {
+                    return Err(CoreError::Cycle);
+                }
+                self.require_page(parent)?;
             }
-            self.get_page(parent)?;
         }
         let new_title = title.unwrap_or(&old.title);
         let new_content = content.unwrap_or(&old.content);
-        self.conn.execute("UPDATE pages SET parent_id=?2,title=?3,content=?4,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", params![id,next_parent,new_title,new_content])?;
-        self.sync_fts(id, new_title, new_content)?;
-        self.get_page(id)
+        let text_changed = new_title != old.title || new_content != old.content;
+        if !parent_changed && !text_changed {
+            return Ok(old);
+        }
+        let page = self.conn.query_row(
+            "UPDATE pages SET parent_id=?2,title=?3,content=?4,
+                 updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1
+             RETURNING id,parent_id,title,content,updated_at",
+            params![old.id, next_parent, new_title, new_content],
+            row_page,
+        )?;
+        if text_changed {
+            self.replace_search_row(&old.id, new_title, new_content)?;
+        }
+        Ok(page)
     }
 
     fn is_descendant(&self, possible_child: &str, ancestor: &str) -> Result<bool> {
-        let found: i64 = self.conn.query_row("WITH RECURSIVE descendants(id) AS (SELECT id FROM pages WHERE parent_id=?1 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id) SELECT EXISTS(SELECT 1 FROM descendants WHERE id=?2)", params![ancestor, possible_child], |r| r.get(0))?;
-        Ok(found != 0)
+        Ok(self.conn.query_row(
+            "WITH RECURSIVE ancestors(id) AS (
+                 SELECT parent_id FROM pages WHERE id=?1 AND parent_id IS NOT NULL
+                 UNION SELECT p.parent_id FROM pages p JOIN ancestors a ON p.id=a.id
+                    WHERE p.parent_id IS NOT NULL
+             ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?2)",
+            params![possible_child, ancestor],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn delete_page(&self, id: &str) -> Result<()> {
-        self.get_page(id)?;
-        self.conn.execute("WITH RECURSIVE descendants(id) AS (SELECT id FROM pages WHERE id=?1 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id) DELETE FROM pages_fts WHERE page_id IN (SELECT id FROM descendants)", [id])?;
-        self.conn.execute("DELETE FROM pages WHERE id=?1", [id])?;
+        let tx = self.write_transaction()?;
+        self.require_page(id)?;
+        tx.execute("WITH RECURSIVE descendants(id) AS (SELECT id FROM pages WHERE id=?1 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id) DELETE FROM pages_fts WHERE page_id IN (SELECT id FROM descendants)", [id])?;
+        tx.execute("DELETE FROM pages WHERE id=?1", [id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -283,25 +345,61 @@ impl Store {
     }
 
     pub fn append_to_page(&self, id: &str, markdown: &str) -> Result<Page> {
+        let tx = self.write_transaction()?;
         let page = self.get_page(id)?;
         let content = if page.content.is_empty() {
             markdown.to_string()
         } else {
             format!("{}\n\n{}", page.content, markdown)
         };
-        self.update_page(id, None, Some(&content), None)
+        let page = self.update_page_data(page, None, Some(&content), None)?;
+        tx.commit()?;
+        Ok(page)
     }
 
     pub fn replace_page_content(&self, id: &str, markdown: &str) -> Result<Page> {
         self.update_page(id, None, Some(markdown), None)
     }
 
-    fn sync_fts(&self, id: &str, title: &str, content: &str) -> Result<()> {
+    fn write_transaction(&self) -> Result<Transaction<'_>> {
+        Ok(Transaction::new_unchecked(
+            &self.conn,
+            TransactionBehavior::Immediate,
+        )?)
+    }
+
+    fn require_page(&self, id: &str) -> Result<()> {
         self.conn
-            .execute("DELETE FROM pages_fts WHERE page_id=?1", [id])?;
+            .query_row("SELECT 1 FROM pages WHERE id=?1", [id], |_| Ok(()))
+            .optional()?
+            .ok_or(CoreError::NotFound)
+    }
+
+    fn replace_search_row(&self, id: &str, title: &str, content: &str) -> Result<()> {
+        let deleted = self.conn.execute(
+            "DELETE FROM pages_fts WHERE rowid=(
+                 SELECT fts_rowid FROM page_search_rows WHERE page_id=?1
+             ) AND page_id=?1",
+            [id],
+        )?;
+        if deleted == 0 {
+            // An older MCP executable can rebuild an entry without updating the mapping.
+            self.conn
+                .execute("DELETE FROM pages_fts WHERE page_id=?1", [id])?;
+        }
+        self.insert_search_row(id, title, content)
+    }
+
+    fn insert_search_row(&self, id: &str, title: &str, content: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO pages_fts(page_id,title,content) VALUES (?1,?2,?3)",
             params![id, title, content],
+        )?;
+        let rowid = self.conn.last_insert_rowid();
+        self.conn.execute(
+            "INSERT INTO page_search_rows(page_id,fts_rowid) VALUES (?1,?2)
+             ON CONFLICT(page_id) DO UPDATE SET fts_rowid=excluded.fts_rowid",
+            params![id, rowid],
         )?;
         Ok(())
     }
@@ -363,14 +461,51 @@ mod tests {
     }
 
     #[test]
-    fn first_schema_migration_is_recorded() {
+    fn search_row_migration_preserves_a_v1_database_and_repairs_legacy_writes() {
         let db = Store::in_memory().unwrap();
-        let version: i64 = db
-            .conn
-            .query_row("SELECT MAX(version) FROM schema_migrations", [], |r| {
-                r.get(0)
-            })
+        let page = db.create_page("Antes", None, "texto antigo").unwrap();
+        let neighbor = db.create_page("Vizinha", None, "inalterada").unwrap();
+        db.conn
+            .execute_batch(
+                "DROP TABLE page_search_rows; DELETE FROM schema_migrations WHERE version=2;",
+            )
             .unwrap();
-        assert_eq!(version, 1);
+        let db = Store::configure(db.conn).unwrap();
+        assert_eq!(db.search_pages("antigo").unwrap(), vec![page.clone()]);
+        let mapped = || {
+            db.conn
+                .query_row(
+                    "SELECT fts_rowid FROM page_search_rows WHERE page_id=?1",
+                    [&page.id],
+                    |row| row.get::<_, i64>(0),
+                )
+                .unwrap()
+        };
+        let before = mapped();
+        db.conn
+            .execute("DELETE FROM pages_fts WHERE page_id=?1", [&page.id])
+            .unwrap();
+        db.conn
+            .execute(
+                "INSERT INTO pages_fts(rowid,page_id,title,content) VALUES (?1,?2,?3,?4)",
+                params![before + 100, page.id, page.title, page.content],
+            )
+            .unwrap();
+        assert_eq!(mapped(), before);
+        let updated = db
+            .replace_page_content(&page.id, "texto atualizado")
+            .unwrap();
+        assert!(db.search_pages("antigo").unwrap().is_empty());
+        assert_eq!(db.search_pages("atualizado").unwrap(), vec![updated]);
+        assert_eq!(db.search_pages("inalterada").unwrap(), vec![neighbor]);
+        let actual: i64 = db
+            .conn
+            .query_row(
+                "SELECT rowid FROM pages_fts WHERE page_id=?1",
+                [&page.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(mapped(), actual);
     }
 }
