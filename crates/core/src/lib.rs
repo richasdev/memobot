@@ -11,6 +11,8 @@ pub enum CoreError {
     NotFound,
     #[error("a page cannot be moved inside itself or one of its descendants")]
     Cycle,
+    #[error("invalid cover image or position")]
+    InvalidCover,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -22,6 +24,39 @@ pub struct Page {
     pub title: String,
     pub content: String,
     pub updated_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct PageCover {
+    pub src: String,
+    pub y: f64,
+}
+
+impl PageCover {
+    fn validate(&self) -> Result<()> {
+        const MAX_SOURCE_BYTES: usize = 4 * 1024 * 1024;
+        let prefixes = [
+            "https://",
+            "http://",
+            "data:image/jpeg;base64,",
+            "data:image/svg+xml;utf8,",
+        ];
+        if !(0.0..=100.0).contains(&self.y)
+            || self.src.len() > MAX_SOURCE_BYTES
+            || self
+                .src
+                .chars()
+                .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '\\'))
+            || !prefixes.iter().any(|prefix| {
+                self.src
+                    .strip_prefix(prefix)
+                    .is_some_and(|body| !body.is_empty())
+            })
+        {
+            return Err(CoreError::InvalidCover);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -220,6 +255,14 @@ impl Store {
             }
             tx.commit()?;
         }
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS page_covers (
+                page_id TEXT PRIMARY KEY REFERENCES pages(id) ON DELETE CASCADE,
+                src TEXT,
+                y REAL NOT NULL CHECK (y BETWEEN 0 AND 100)
+            );
+            INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);",
+        )?;
         Ok(Self { conn })
     }
 
@@ -409,6 +452,53 @@ impl Store {
             .conn
             .query_row("PRAGMA data_version", [], |r| r.get(0))?)
     }
+
+    pub fn page_cover(
+        &self,
+        id: &str,
+        legacy_cover: Option<&PageCover>,
+    ) -> Result<Option<PageCover>> {
+        if let Some(legacy) = legacy_cover {
+            legacy.validate()?;
+            self.conn.execute(
+                "INSERT INTO page_covers(page_id,src,y)
+                 SELECT id,?2,?3 FROM pages WHERE id=?1
+                 ON CONFLICT(page_id) DO NOTHING",
+                params![id, legacy.src, legacy.y],
+            )?;
+        }
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT src,y FROM page_covers WHERE page_id=?1 AND src IS NOT NULL",
+                [id],
+                |row| {
+                    Ok(PageCover {
+                        src: row.get(0)?,
+                        y: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn set_page_cover(&self, id: &str, cover: Option<&PageCover>) -> Result<()> {
+        if let Some(cover) = cover {
+            cover.validate()?;
+        }
+        // Keep an empty row after removal so a legacy copy cannot restore the image.
+        let (src, y) = cover.map_or((None, 50.0), |value| (Some(value.src.as_str()), value.y));
+        let affected = self.conn.execute(
+            "INSERT INTO page_covers(page_id,src,y)
+             SELECT id,?2,?3 FROM pages WHERE id=?1
+             ON CONFLICT(page_id) DO UPDATE SET src=excluded.src,y=excluded.y",
+            params![id, src, y],
+        )?;
+        if affected == 0 {
+            return Err(CoreError::NotFound);
+        }
+        Ok(())
+    }
 }
 
 fn row_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
@@ -507,5 +597,49 @@ mod tests {
             )
             .unwrap();
         assert_eq!(mapped(), actual);
+    }
+
+    #[test]
+    fn page_cover_import_is_idempotent_and_removal_survives_old_copies() {
+        let db = Store::in_memory().unwrap();
+        let parent = db.create_page("Pai", None, "").unwrap();
+        let page = db.create_page("Filha", Some(&parent.id), "Nota").unwrap();
+        let legacy = PageCover {
+            src: "https://example.com/legacy.png".into(),
+            y: 32.0,
+        };
+        let edited = PageCover {
+            src: "data:image/jpeg;base64,example".into(),
+            y: 72.0,
+        };
+        assert_eq!(
+            db.page_cover(&page.id, Some(&legacy)).unwrap(),
+            Some(legacy.clone())
+        );
+        db.set_page_cover(&page.id, Some(&edited)).unwrap();
+        assert_eq!(
+            db.page_cover(&page.id, Some(&legacy)).unwrap(),
+            Some(edited.clone())
+        );
+        assert_eq!(db.get_page(&page.id).unwrap(), page);
+        db.set_page_cover(&page.id, None).unwrap();
+        assert_eq!(db.page_cover(&page.id, Some(&legacy)).unwrap(), None);
+        assert!(matches!(
+            db.set_page_cover(
+                &page.id,
+                Some(&PageCover {
+                    src: "file:///private/image.png".into(),
+                    y: 50.0
+                })
+            ),
+            Err(CoreError::InvalidCover)
+        ));
+        db.set_page_cover(&page.id, Some(&edited)).unwrap();
+        db.delete_page(&parent.id).unwrap();
+        assert_eq!(db.page_cover(&page.id, None).unwrap(), None);
+        assert!(matches!(
+            db.set_page_cover(&page.id, Some(&edited)),
+            Err(CoreError::NotFound)
+        ));
     }
 }

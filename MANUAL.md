@@ -19,6 +19,12 @@ Para abrir apenas a interface no navegador, use `npm run dev`. Essa prévia salv
 - **Navegar:** selecione uma página na barra lateral; use a seta para recolher ou expandir suas subpáginas.
 - **Alternar a barra lateral:** `⌘\` (`Ctrl+\`).
 
+## Capas
+
+No topo de uma página, clique em **Escolher…** para usar uma imagem da galeria, enviar um arquivo ou colar um link de imagem. **Adicionar capa** escolhe uma imagem da galeria. Passe o cursor sobre a capa para trocar, ajustar a posição ou remover.
+
+No app desktop, capas e posições ficam no banco local. As imagens enviadas são reduzidas para até 1.600 px no lado maior. Capas por link dependem de o endereço continuar disponível.
+
 ## Escrever e salvar
 
 Edite o título e escreva o conteúdo como Markdown no campo da página. As alterações são salvas automaticamente após uma breve pausa; `⌘S` (`Ctrl+S`) salva imediatamente.

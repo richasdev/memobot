@@ -1,11 +1,47 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
 
-use memobot_core::{Page, Store};
+use memobot_core::{CoreError, Page, PageCover, Store};
 use std::sync::Mutex;
 use tauri::Manager;
 
 struct AppState(Mutex<Store>);
+
+fn cover_error(error: CoreError) -> String {
+    match error {
+        CoreError::InvalidCover => "Imagem ou posição de capa inválida.".into(),
+        CoreError::NotFound => "A página não existe mais.".into(),
+        _ => "Não foi possível acessar a capa no banco local.".into(),
+    }
+}
+
+#[tauri::command]
+fn get_page_cover(
+    id: String,
+    legacy_cover: Option<PageCover>,
+    state: tauri::State<'_, AppState>,
+) -> Result<Option<PageCover>, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .page_cover(&id, legacy_cover.as_ref())
+        .map_err(cover_error)
+}
+
+#[tauri::command]
+fn set_page_cover(
+    id: String,
+    cover: Option<PageCover>,
+    state: tauri::State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .set_page_cover(&id, cover.as_ref())
+        .map_err(cover_error)
+}
 
 #[tauri::command]
 fn list_pages(state: tauri::State<'_, AppState>) -> Result<Vec<Page>, String> {
@@ -127,6 +163,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_pages,
             get_page,
+            get_page_cover,
+            set_page_cover,
             sync_notes,
             create_page,
             update_page,
