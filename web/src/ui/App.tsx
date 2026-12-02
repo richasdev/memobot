@@ -25,6 +25,7 @@ const readTheme = (): Theme => (typeof localStorage !== "undefined" && localStor
 if (typeof document !== "undefined") document.documentElement.dataset.theme = readTheme();
 
 type SlashState = { start: number; index: number; top: number };
+type NotesSnapshot = { version: number; pages: Page[] | null };
 const blocks: [string, string][] = [["Texto", ""], ["Título 1", "# "], ["Título 2", "## "], ["Título 3", "### "], ["Tarefa", "- [ ] "], ["Lista", "- "], ["Lista numerada", "1. "], ["Citação", "> "], ["Código", "```\n\n```"], ["Divisor", "---\n"],
   ["Tabela simples", "| Nome | Detalhes |\n| --- | --- |\n| ‸ | |\n| | |\n"],
   ["Tabela de planejamento", "| Atividade | Responsável | Prazo | Status |\n| --- | --- | --- | --- |\n| ‸ | | | A fazer |\n"],
@@ -67,17 +68,26 @@ export default function App() {
   let editorRef!: HTMLTextAreaElement;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave: Promise<void> | undefined;
-  let lastExternalCheck = 0;
+  let notesDataVersion: number | undefined;
+  let checkingNotes = false;
+  let initialized = false;
 
   const refresh = async () => { const all = await call<Page[]>("list_pages"); setPages(all); return all; };
   const save = (): Promise<void> => {
     if (pendingSave) return pendingSave;
     const page = active(); if (!page) return Promise.resolve();
+    const edited = { id: page.id, title: title(), content: content(), parentId: page.parent_id };
     setStatus("Salvando…");
     pendingSave = (async () => {
       try {
-        const next = await call<Page>("update_page", { id: page.id, title: title(), content: content(), parentId: page.parent_id });
-        setActive(next); await refresh(); if (!timer) setStatus("Salvo");
+        const next = await call<Page>("update_page", edited);
+        setActive(next);
+        if (isDesktop && next.title !== page.title) await refresh();
+        else setPages((all) => all.map((item) => item.id === next.id ? next : item));
+        if (!timer) {
+          if (title() !== edited.title || content() !== edited.content) scheduleSave();
+          else setStatus("Salvo");
+        }
       } catch { setStatus("Não foi possível salvar"); }
       finally { pendingSave = undefined; }
     })();
@@ -96,7 +106,18 @@ export default function App() {
   const create = async (parentId: string | null = null) => { if (!(await flush())) return; const page = await call<Page>("create_page", { title: "Sem título", parentId }); await refresh(); setMode("edit"); setActive(page); setTitle(page.title); setContent(""); localStorage.setItem("memobot.lastPage", page.id); };
   const remove = async () => { const id = deleteId(); if (!id) return; await call("delete_page", { id }); setDeleteId(null); await refresh(); const selected = active(); if (selected && !pages().some((p) => p.id === selected.id)) { setActive(null); setTitle(""); setContent(""); localStorage.removeItem("memobot.lastPage"); } };
   const filtered = createMemo(() => { const q = query().trim().toLowerCase(); return q ? pages().filter((p) => `${p.title} ${p.content}`.toLowerCase().includes(q)) : pages(); });
-  const tree = createMemo(() => { const all = filtered(); const children = new Map<string | null, Page[]>(); all.forEach((p) => { const parent = p.parent_id && all.some((x) => x.id === p.parent_id) ? p.parent_id : null; children.set(parent, [...(children.get(parent) ?? []), p]); }); return children; });
+  const tree = createMemo(() => {
+    const all = filtered();
+    const visibleIds = new Set(all.map((page) => page.id));
+    const children = new Map<string | null, Page[]>();
+    for (const page of all) {
+      const parent = page.parent_id && visibleIds.has(page.parent_id) ? page.parent_id : null;
+      const siblings = children.get(parent);
+      if (siblings) siblings.push(page);
+      else children.set(parent, [page]);
+    }
+    return children;
+  });
   const addMarkdown = (event: KeyboardEvent) => {
     if (event.isComposing || event.keyCode === 229) return;
     const st = slash();
@@ -106,7 +127,12 @@ export default function App() {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (items.length) setSlash({ ...st, index: (st.index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length }); return; }
       if (event.key === "Enter" || event.key === "Tab") { if (items.length) { event.preventDefault(); applySlash(items[Math.min(st.index, items.length - 1)][1]); return; } setSlash(null); }
     }
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") { event.preventDefault(); if (timer) clearTimeout(timer); void save(); }
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      clearTimeout(timer);
+      timer = undefined;
+      void save();
+    }
     const editor = event.currentTarget as HTMLTextAreaElement;
     const value = content();
     const cursor = editor.selectionStart;
@@ -152,13 +178,58 @@ export default function App() {
     setTimeout(() => { editorRef?.focus(); editorRef?.setSelectionRange(caret, caret); }, 0);
   };
   const syncSlash = () => { const st = slash(); if (!st || !editorRef) return; const value = content(); const pos = editorRef.selectionEnd; const typed = value.slice(st.start + 1, pos); if (value[st.start] !== "/" || pos <= st.start || /[\s]/.test(typed) || typed.length > 20) setSlash(null); else { if (st.index >= slashItems().length) setSlash({ ...st, index: 0 }); setCaretTick((n) => n + 1); } };
+  const checkExternalNotes = async () => {
+    if (!initialized || checkingNotes || status() !== "Salvo") return;
+    checkingNotes = true;
+    const selected = active();
+    const previousPages = pages();
+    const editorUnchanged = () => active() === selected && pages() === previousPages && status() === "Salvo";
+    try {
+      const { version, pages: all } = await call<NotesSnapshot>("sync_notes", { knownVersion: notesDataVersion });
+      if (!all || !editorUnchanged()) return;
+      notesDataVersion = version;
+      setPages(all);
+      if (!selected) return;
+      const latest = all.find((page) => page.id === selected.id);
+      if (!latest) {
+        setActive(null); setTitle(""); setContent("");
+        localStorage.removeItem("memobot.lastPage");
+      } else if (latest.updated_at !== selected.updated_at || latest.content !== selected.content ||
+                 latest.title !== selected.title || latest.parent_id !== selected.parent_id) {
+        setActive(latest); setTitle(latest.title); setContent(latest.content);
+      }
+    } catch {
+      // Recheck on the next interval after a transient database error.
+    } finally {
+      checkingNotes = false;
+    }
+  };
+
   onMount(() => {
-    void refresh().then((all) => { const last = localStorage.getItem("memobot.lastPage"); const page = all.find((p) => p.id === last); if (page) { setActive(page); setTitle(page.title); setContent(page.content); } });
+    void (async () => {
+      let all: Page[];
+      if (isDesktop) {
+        const snapshot = await call<NotesSnapshot>("sync_notes").catch(() => null);
+        if (snapshot) {
+          notesDataVersion = snapshot.version;
+          all = snapshot.pages ?? [];
+          setPages(all);
+        } else {
+          all = await refresh();
+        }
+      } else {
+        all = await refresh();
+      }
+      const last = localStorage.getItem("memobot.lastPage");
+      const page = all.find((item) => item.id === last);
+      if (page && !active()) { setActive(page); setTitle(page.title); setContent(page.content); }
+      initialized = true;
+    })();
     const keyboard = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && active()) { event.preventDefault(); toggleMode(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") { event.preventDefault(); void create(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); document.querySelector<HTMLInputElement>(".search input")?.focus(); } if ((event.metaKey || event.ctrlKey) && event.key === "\\") { event.preventDefault(); setSidebar((v) => !v); } };
     window.addEventListener("keydown", keyboard);
     let removeCloseListener: (() => void) | undefined;
     if (isDesktop) void getCurrentWindow().onCloseRequested(async (event) => { if (status() !== "Salvo") { event.preventDefault(); if (await flush()) await getCurrentWindow().close(); } }).then((unlisten) => { removeCloseListener = unlisten; });
-    const external = setInterval(async () => { if (isDesktop && Date.now() - lastExternalCheck > 1200) { lastExternalCheck = Date.now(); const selected = active(); if (!selected || status() !== "Salvo") return; try { const latest = await call<Page>("get_page", { id: selected.id }); if (latest.updated_at !== selected.updated_at) { setActive(latest); setTitle(latest.title); setContent(latest.content); await refresh(); } } catch { /* A deleted page is reflected in the page list on the next refresh. */ } } }, 1500);
+    const external = isDesktop ? setInterval(() => void checkExternalNotes(), 1500) : undefined;
     onCleanup(() => { window.removeEventListener("keydown", keyboard); clearInterval(external); if (timer) clearTimeout(timer); removeCloseListener?.(); });
   });
 

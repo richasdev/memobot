@@ -25,6 +25,27 @@ fn get_page(id: String, state: tauri::State<'_, AppState>) -> Result<Page, Strin
         .get_page(&id)
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+fn sync_notes(
+    known_version: Option<i64>,
+    state: tauri::State<'_, AppState>,
+) -> Result<NotesSnapshot, String> {
+    let store = state.0.lock().unwrap();
+    let version = store.data_version().map_err(|error| error.to_string())?;
+    let pages = if known_version == Some(version) {
+        None
+    } else {
+        Some(store.list_pages().map_err(|error| error.to_string())?)
+    };
+    Ok(NotesSnapshot { version, pages })
+}
+
+#[derive(serde::Serialize)]
+struct NotesSnapshot {
+    version: i64,
+    pages: Option<Vec<Page>>,
+}
 #[tauri::command]
 fn create_page(
     title: String,
@@ -106,6 +127,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_pages,
             get_page,
+            sync_notes,
             create_page,
             update_page,
             delete_page,
