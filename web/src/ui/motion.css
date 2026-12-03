@@ -1,0 +1,55 @@
+/* Movimento do app. Curtos, sem bounce exagerado; desligados em "Reduzir movimento" (app ou sistema). */
+:root{
+  /* Durações e curvas vêm de theme.css (--dur-*, --ease-*). Aqui só a mola. */
+  --spring:cubic-bezier(.22,1,.36,1);
+  --spring:linear(0,.009,.035 2.1%,.141 4.4%,.723 12.9%,.938 16.7%,1.017 20.1%,1.043 23.2%,1.045 25.6%,1.031 29.6%,1.009 36%,.998 41.6%,.997 50.7%,1);
+}
+
+/* Hover e toque: fundo desliza em vez de piscar; botões afundam um pouco ao clicar. */
+.side-item,.page-row,.ctx-item,.ctx-fmt,.slash-menu button,.wiki-menu button,.template-menu button,.backlinks button,.trash-row,.history-list button{transition:background-color var(--dur-micro) var(--ease-out),color var(--dur-micro) var(--ease-out)}
+.side-item,.icon-button,.mode-toggle,.secondary,.ghost,.tiny,.ai-fab,.block-new,.save-error{transition:background-color var(--dur-micro) var(--ease-out),color var(--dur-micro) var(--ease-out),border-color var(--dur-micro) var(--ease-out),transform var(--dur-control) var(--spring)}
+.side-item:active,.icon-button:active,.mode-toggle:active,.secondary:active,.ghost:active,.tiny:active,.block-new:active{transform:scale(.97)}
+.ai-fab:hover{transform:scale(1.04)}
+.ai-fab:active{transform:scale(.94)}
+.page-row.active{transition:background-color var(--dur-control) var(--ease-out),box-shadow var(--dur-control) var(--ease-out)}
+
+/* Menus e popovers nascem do ponto de origem. */
+@keyframes mb-pop{from{opacity:0;transform:translateY(-4px) scale(.97)}}
+.slash-menu,.wiki-menu,.template-menu,.ctx-main,.block-command{transform-origin:top left;animation:mb-pop var(--dur-menu) var(--spring)}
+.ctx-sub{transform-origin:top left;animation:mb-pop var(--dur-menu) var(--spring)}
+.ctx-sub.left{transform-origin:top right}
+
+/* Diálogos: fundo escurece, a caixa sobe e cresce com mola. */
+@keyframes mb-fade{from{opacity:0}}
+@keyframes mb-dialog{from{opacity:0;transform:translateY(10px) scale(.96)}}
+.modal-backdrop{animation:mb-fade var(--dur-menu) var(--ease-out)}
+.modal-backdrop>.dialog,.modal-backdrop>.settings{animation:mb-dialog var(--dur-layout) var(--spring)}
+
+/* Aviso: sobe de baixo, mantendo o centro horizontal. */
+@keyframes mb-toast{from{opacity:0;transform:translateX(-50%) translateY(14px) scale(.96)}}
+.toast{animation:mb-toast var(--dur-layout) var(--spring)}
+
+/* Memo: o painel cresce a partir do botão no canto. */
+@keyframes mb-panel{from{opacity:0;transform:translateY(12px) scale(.94)}}
+.ai-panel{transform-origin:bottom right;animation:mb-panel var(--dur-layout) var(--spring)}
+.ai-msg{animation:mb-rise var(--dur-menu) var(--ease-out)}
+@keyframes mb-rise{from{opacity:0;transform:translateY(6px)}}
+
+/* Árvore de páginas: subpáginas descem ao expandir; seta gira com mola. */
+.tree-children{animation:mb-rise-down var(--dur-menu) var(--ease-out)}
+@keyframes mb-rise-down{from{opacity:0;transform:translateY(-4px)}}
+.tree-caret{transition:transform var(--dur-layout) var(--spring)}
+
+/* Blocos: sem animação por linha (listas longas); a entrada da página já cobre a troca. */
+
+/* Tela vazia e status de salvamento. */
+.empty-inner{animation:mb-dialog var(--dur-complex) var(--spring)}
+.save-status{transition:opacity var(--dur-control) var(--ease-out)}
+.save-status:empty{opacity:0}
+
+/* Troca de tema: só o círculo da View Transition anima. */
+.theme-vt::view-transition-old(root),.theme-vt::view-transition-new(root){animation:none;mix-blend-mode:normal}
+.theme-vt .shell,.theme-vt .shell *{transition:none!important}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
