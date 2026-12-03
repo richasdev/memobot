@@ -19,6 +19,7 @@ type TreeProps = {
   remove: (id: string) => void;
   add: (parentId: string | null) => void;
   move: (id: string, parentId: string | null) => void;
+  setFavorite: (id: string, favorite: boolean) => void;
 };
 
 export function FileTree(props: TreeProps) {
@@ -29,6 +30,8 @@ export function FileTree(props: TreeProps) {
 
   const persist = (next: Set<string>) => { setCollapsed(next); localStorage.setItem(collapsedKey, JSON.stringify([...next])); };
   const isOpen = (id: string) => props.filtering || !collapsed().has(id);
+  const visiblePages = () => [...props.pages.values()].flat();
+  const favorites = () => visiblePages().filter((page) => page.favorite);
   const toggle = (id: string, open?: boolean) => { const next = new Set(collapsed()); if (open ?? !isOpen(id)) next.delete(id); else next.add(id); persist(next); };
 
   // Abre os ancestrais da página ativa, para ela sempre aparecer na árvore.
@@ -97,6 +100,7 @@ export function FileTree(props: TreeProps) {
           <span class="page-title" classList={{ untitled: !rowProps.page.title }}>{rowProps.page.title || "Sem título"}</span>
         </button>
         <div class="row-actions">
+          <button title={rowProps.page.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-label={rowProps.page.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-pressed={!!rowProps.page.favorite} onClick={() => props.setFavorite(rowProps.page.id, !rowProps.page.favorite)}>{rowProps.page.favorite ? "★" : "☆"}</button>
           <button title="Excluir" aria-label="Excluir página" onClick={() => props.remove(rowProps.page.id)}><TrashIcon/></button>
           <button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => { toggle(rowProps.page.id, true); props.add(rowProps.page.id); }}>＋</button>
         </div>
@@ -120,6 +124,12 @@ export function FileTree(props: TreeProps) {
     onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropTarget(null); }}
     onDrop={(e) => { e.preventDefault(); drop("root"); }}
   >
+    <Show when={favorites().length > 0}>
+      <section class="favorite-section" aria-label="Favoritos">
+        <div class="favorite-caption">Favoritos</div>
+        <For each={favorites()}>{(page) => <button class="favorite-link" classList={{ active: props.activeId === page.id }} aria-current={props.activeId === page.id ? "page" : undefined} onClick={() => props.choose(page)}><span aria-hidden="true">★</span><span class="favorite-title">{page.title || "Sem título"}</span></button>}</For>
+      </section>
+    </Show>
     <For each={props.pages.get(null) ?? []} fallback={<p class="nav-empty">{props.filtering ? "Nada encontrado" : "Sem páginas"}</p>}>{(p) => <Row page={p} depth={0}/>}</For>
     <Show when={dragId() && canDrop("root")}><div class="drop-root-hint">Solte aqui para mover para a raiz</div></Show>
   </div>;

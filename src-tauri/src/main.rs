@@ -116,6 +116,19 @@ fn update_page(
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+fn set_page_favorite(
+    id: String,
+    favorite: bool,
+    state: tauri::State<'_, AppState>,
+) -> Result<Page, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .set_page_favorite(&id, favorite)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 fn delete_page(id: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
     state
         .0
@@ -168,6 +181,7 @@ fn main() {
             sync_notes,
             create_page,
             update_page,
+            set_page_favorite,
             delete_page,
             search_pages,
             ai::ai_key_available,

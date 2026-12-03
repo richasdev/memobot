@@ -168,6 +168,11 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 
 /* File tree */
 .file-tree{position:relative;min-height:100%;padding-bottom:24px;border-radius:6px}
+.favorite-section{margin:0 0 10px;padding:0 0 8px;border-bottom:1px solid var(--line)}
+.favorite-caption{height:25px;padding:6px 8px 0;color:var(--muted);font-size:11px;font-weight:500}
+.favorite-link{display:flex;align-items:center;gap:7px;width:100%;height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--soft);text-align:left;font:inherit;font-size:13px;cursor:pointer}
+.favorite-link:hover{background:var(--hover)}.favorite-link.active{background:var(--press);color:var(--text);font-weight:500}
+.favorite-link>span:first-child{color:var(--soft);font-size:12px}.favorite-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-tree .page-row{position:relative;gap:2px}
 .file-tree .page-row.dragging{opacity:.4}
 .file-tree .page-row.drop-into{background:var(--press);box-shadow:inset 0 0 0 1px var(--text)}

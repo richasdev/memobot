@@ -28,6 +28,7 @@ pub struct Page {
     pub title: String,
     pub content: String,
     pub updated_at: String,
+    pub favorite: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -359,12 +360,29 @@ impl Store {
             }
             tx.commit()?;
         }
+        let has_favorites = |conn: &Connection| {
+            conn.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=5)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if has_favorites(&conn)? {
+            let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            if has_favorites(&tx)? {
+                tx.execute_batch(
+                    "ALTER TABLE pages ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0;
+                    INSERT INTO schema_migrations(version) VALUES (5);",
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
     pub fn list_pages(&self) -> Result<Vec<Page>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,parent_id,title,content,updated_at FROM pages ORDER BY title COLLATE NOCASE",
+            "SELECT id,parent_id,title,content,updated_at,favorite FROM pages ORDER BY title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], row_page)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -373,7 +391,7 @@ impl Store {
     pub fn get_page(&self, id: &str) -> Result<Page> {
         self.conn
             .query_row(
-                "SELECT id,parent_id,title,content,updated_at FROM pages WHERE id=?1",
+                "SELECT id,parent_id,title,content,updated_at,favorite FROM pages WHERE id=?1",
                 [id],
                 row_page,
             )
@@ -389,7 +407,7 @@ impl Store {
         let id = uuid::Uuid::new_v4().to_string();
         let page = tx.query_row(
             "INSERT INTO pages(id,parent_id,title,content) VALUES (?1,?2,?3,?4)
-             RETURNING id,parent_id,title,content,updated_at",
+             RETURNING id,parent_id,title,content,updated_at,favorite",
             params![id, parent_id, title, content],
             row_page,
         )?;
@@ -408,6 +426,18 @@ impl Store {
     ) -> Result<Page> {
         let tx = self.write_transaction()?;
         let page = self.update_page_data(self.get_page(id)?, title, content, parent_id)?;
+        tx.commit()?;
+        Ok(page)
+    }
+
+    pub fn set_page_favorite(&self, id: &str, favorite: bool) -> Result<Page> {
+        let tx = self.write_transaction()?;
+        self.require_page(id)?;
+        self.conn.execute(
+            "UPDATE pages SET favorite=?2 WHERE id=?1",
+            params![id, favorite],
+        )?;
+        let page = self.get_page(id)?;
         tx.commit()?;
         Ok(page)
     }
@@ -438,7 +468,7 @@ impl Store {
         let page = self.conn.query_row(
             "UPDATE pages SET parent_id=?2,title=?3,content=?4,
                  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1
-             RETURNING id,parent_id,title,content,updated_at",
+             RETURNING id,parent_id,title,content,updated_at,favorite",
             params![old.id, next_parent, new_title, new_content],
             row_page,
         )?;
@@ -560,7 +590,7 @@ impl Store {
             .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let mut stmt = self.conn.prepare("SELECT p.id,p.parent_id,p.title,p.content,p.updated_at FROM pages p JOIN pages_fts f ON f.page_id=p.id WHERE pages_fts MATCH ?1 ORDER BY bm25(pages_fts),p.updated_at DESC LIMIT 100")?;
+        let mut stmt = self.conn.prepare("SELECT p.id,p.parent_id,p.title,p.content,p.updated_at,p.favorite FROM pages p JOIN pages_fts f ON f.page_id=p.id WHERE pages_fts MATCH ?1 ORDER BY bm25(pages_fts),p.updated_at DESC LIMIT 100")?;
         let rows = stmt.query_map([escaped], row_page)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -686,6 +716,7 @@ fn row_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
         title: row.get(2)?,
         content: row.get(3)?,
         updated_at: row.get(4)?,
+        favorite: row.get(5)?,
     })
 }
 
