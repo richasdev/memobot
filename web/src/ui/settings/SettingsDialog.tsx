@@ -2,6 +2,8 @@ import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js"
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
+import { appPalette } from "./palette";
+import { openOnboarding } from "../Onboarding";
 
 type Section = "aparencia" | "editor" | "captura" | "backup" | "atalhos";
 const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["backup", "Backup"], ["atalhos", "Atalhos"]];
@@ -22,7 +24,7 @@ const Toggle = (props: { checked: boolean; onChange: (v: boolean) => void; label
 const Row = (props: { title: string; hint?: string; children: JSX.Element }) =>
   <div class="set-row"><div class="set-text"><strong>{props.title}</strong><Show when={props.hint}><span>{props.hint}</span></Show></div><div class="set-control">{props.children}</div></div>;
 
-export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void> }) {
+export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void>}) {
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
@@ -96,7 +98,16 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
         <header class="set-head"><h2>{sections.find(([id]) => id === section())![1]}</h2><button class="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={props.onClose}>×</button></header>
 
         <Show when={section() === "aparencia"}>
-          <Row title="Tema" hint="Sistema segue o macOS."><Segmented label="Tema" value={s().theme} options={[["light", "Claro"], ["dark", "Escuro"], ["system", "Sistema"]]} onChange={(theme) => set({ theme })}/></Row>
+          <Row title="Tema" hint="Sistema segue o tema do computador."><Segmented label="Tema" value={s().theme} options={[["light", "Claro"], ["dark", "Escuro"], ["system", "Sistema"]]} onChange={(theme) => set({ theme })}/></Row>
+          <div class="set-row column">
+            <div class="set-text"><strong>Cor do app</strong><span>Seleção, foco, página aberta, tarefas e botões principais. “Tinta” mantém o preto e branco.</span></div>
+            <div class="accent-grid" role="radiogroup" aria-label="Cor do app">
+              <button role="radio" class="accent-swatch ink" aria-checked={!s().accent} title="Tinta (padrão)" aria-label="Tinta, padrão" onClick={() => set({ accent: "" })}/>
+              <For each={appPalette}>{([name, hex]) => <button role="radio" class="accent-swatch" style={{ "--sw": hex }} aria-checked={s().accent.toLowerCase() === hex} title={name} aria-label={name} onClick={() => set({ accent: hex })}/>}</For>
+              <label class="accent-swatch custom" classList={{ on: !!s().accent && !appPalette.some(([, hex]) => hex === s().accent.toLowerCase()) }} title="Escolher outra cor" style={{ "--sw": s().accent || "#888888" }}><input type="color" aria-label="Escolher outra cor" value={s().accent || "#2563eb"} onInput={(e) => set({ accent: e.currentTarget.value })}/><span aria-hidden="true">＋</span></label>
+            </div>
+          </div>
+          <Row title="Tingir o fundo" hint="Mistura um pouco da cor no papel e na barra lateral."><Segmented label="Tingir o fundo" value={s().accent ? s().tint : "none"} options={[["none", "Não"], ["leve", "Leve"], ["medio", "Médio"], ["forte", "Forte"]]} onChange={(tint) => set({ tint, ...(s().accent ? {} : { accent: appPalette[15][1] }) })}/></Row>
           <div class="set-row column">
             <div class="set-text"><strong>Fonte das páginas</strong></div>
             <div class="font-cards" role="radiogroup" aria-label="Fonte das páginas">
@@ -136,6 +147,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
 
         <Show when={section() === "atalhos"}>
           <ul class="shortcut-list"><For each={shortcuts}>{([k, d]) => <li><span>{d}</span><kbd>{k}</kbd></li>}</For></ul>
+          <Row title="Boas-vindas" hint="Mostra de novo o tour inicial."><button class="ghost strong" onClick={() => { props.onClose(); openOnboarding(); }}>Rever tour</button></Row>
         </Show>
 
         <footer class="set-foot">
