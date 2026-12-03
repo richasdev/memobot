@@ -20,6 +20,8 @@ pub enum CoreError {
     InvalidCover,
     #[error("capture text cannot be empty")]
     InvalidCapture,
+    #[error("history retention limits are outside the supported range")]
+    InvalidHistoryLimits,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -33,6 +35,23 @@ pub struct Page {
     pub updated_at: String,
     pub favorite: bool,
     pub deleted_at: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PageVersion {
+    pub id: String,
+    pub page_id: String,
+    pub title: String,
+    pub content: String,
+    pub saved_at: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HistoryStatus {
+    pub version_count: i64,
+    pub storage_bytes: i64,
+    pub max_versions: i64,
+    pub max_bytes: i64,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -438,7 +457,151 @@ impl Store {
             }
             tx.commit()?;
         }
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS page_versions (
+                id TEXT PRIMARY KEY,
+                page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                saved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS page_versions_recent ON page_versions(page_id,saved_at DESC);
+            INSERT OR IGNORE INTO settings(key,value) VALUES ('history.max_versions','50'),('history.max_bytes','52428800');
+            INSERT OR IGNORE INTO schema_migrations(version) VALUES (7);",
+        )?;
         Ok(Self { conn })
+    }
+
+    fn history_limits(&self) -> Result<(i64, i64)> {
+        let max_versions = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key='history.max_versions'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(50);
+        let max_bytes = self
+            .conn
+            .query_row(
+                "SELECT value FROM settings WHERE key='history.max_bytes'",
+                [],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(52_428_800);
+        Ok((max_versions, max_bytes))
+    }
+
+    fn trim_history(&self) -> Result<()> {
+        let (max_versions, max_bytes) = self.history_limits()?;
+        self.conn.execute(
+            "DELETE FROM page_versions WHERE id IN (
+                SELECT id FROM (
+                    SELECT id,ROW_NUMBER() OVER(PARTITION BY page_id ORDER BY saved_at DESC,id DESC) AS rank
+                    FROM page_versions
+                ) WHERE rank>?1
+            )",
+            [max_versions],
+        )?;
+        self.conn.execute(
+            "WITH ranked AS (
+                SELECT id,SUM(length(CAST(title AS BLOB))+length(CAST(content AS BLOB)))
+                    OVER(ORDER BY saved_at DESC,id DESC) AS total
+                FROM page_versions
+             ) DELETE FROM page_versions WHERE id IN (SELECT id FROM ranked WHERE total>?1)",
+            [max_bytes],
+        )?;
+        Ok(())
+    }
+
+    fn snapshot_page(&self, page: &Page) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO page_versions(id,page_id,title,content) VALUES (?1,?2,?3,?4)",
+            params![
+                uuid::Uuid::new_v4().to_string(),
+                page.id,
+                page.title,
+                page.content
+            ],
+        )?;
+        self.trim_history()
+    }
+
+    fn maybe_snapshot_page(&self, page: &Page, force: bool) -> Result<()> {
+        let recent: bool = self.conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM page_versions WHERE page_id=?1 AND saved_at>=datetime('now','-5 minutes'))",
+            [&page.id],
+            |row| row.get(0),
+        )?;
+        if force || !recent {
+            self.snapshot_page(page)?;
+        }
+        Ok(())
+    }
+
+    pub fn list_page_versions(&self, page_id: &str) -> Result<Vec<PageVersion>> {
+        self.require_page(page_id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id,page_id,title,content,saved_at FROM page_versions WHERE page_id=?1 ORDER BY saved_at DESC,id DESC",
+        )?;
+        let rows = stmt.query_map([page_id], |row| {
+            Ok(PageVersion {
+                id: row.get(0)?,
+                page_id: row.get(1)?,
+                title: row.get(2)?,
+                content: row.get(3)?,
+                saved_at: row.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn history_status(&self) -> Result<HistoryStatus> {
+        let (max_versions, max_bytes) = self.history_limits()?;
+        let (version_count, storage_bytes) = self.conn.query_row(
+            "SELECT COUNT(*),COALESCE(SUM(length(CAST(title AS BLOB))+length(CAST(content AS BLOB))),0) FROM page_versions",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(HistoryStatus {
+            version_count,
+            storage_bytes,
+            max_versions,
+            max_bytes,
+        })
+    }
+
+    pub fn set_history_limits(&self, max_versions: i64, max_bytes: i64) -> Result<HistoryStatus> {
+        if !(0..=1000).contains(&max_versions) || !(1_048_576..=536_870_912).contains(&max_bytes) {
+            return Err(CoreError::InvalidHistoryLimits);
+        }
+        self.conn.execute("INSERT INTO settings(key,value) VALUES ('history.max_versions',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [max_versions.to_string()])?;
+        self.conn.execute("INSERT INTO settings(key,value) VALUES ('history.max_bytes',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [max_bytes.to_string()])?;
+        self.trim_history()?;
+        self.history_status()
+    }
+
+    pub fn restore_page_version(&self, page_id: &str, version_id: &str) -> Result<Page> {
+        let tx = self.write_transaction()?;
+        let current = self.get_page(page_id)?;
+        let (title, content): (String, String) = self
+            .conn
+            .query_row(
+                "SELECT title,content FROM page_versions WHERE id=?1 AND page_id=?2",
+                params![version_id, page_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?
+            .ok_or(CoreError::NotFound)?;
+        self.maybe_snapshot_page(&current, true)?;
+        let restored = self.update_page_data(current, Some(&title), Some(&content), None)?;
+        self.trim_history()?;
+        tx.commit()?;
+        Ok(restored)
     }
 
     pub fn list_pages(&self) -> Result<Vec<Page>> {
@@ -588,6 +751,9 @@ impl Store {
         let text_changed = new_title != old.title || new_content != old.content;
         if !parent_changed && !text_changed {
             return Ok(old);
+        }
+        if text_changed {
+            self.maybe_snapshot_page(&old, false)?;
         }
         let page = self.conn.query_row(
             "UPDATE pages SET parent_id=?2,title=?3,content=?4,

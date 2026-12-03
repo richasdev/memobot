@@ -21,6 +21,7 @@ Para abrir apenas a interface no navegador, use `npm run dev`. Essa prévia salv
 - **Favoritar:** passe o cursor sobre uma página e clique na estrela. A seção **Favoritos** abre suas páginas mais usadas sem alterar a árvore.
 - **Alternar a barra lateral:** `⌘\` (`Ctrl+\`).
 - **Lixeira:** mova uma página para a lixeira pelo ícone de lixeira e restaure-a pelo rodapé. Subpáginas, favoritos e capas são preservados.
+- **Histórico:** use `↶` no topo para comparar versões e restaurar uma. O histórico agrupa alterações em intervalos de cinco minutos; configure retenção e limite de espaço em **Configurações → Editor**.
 - **Importar Markdown:** use **Importar Markdown** para selecionar um ou mais arquivos `.md`. O resumo mostra conflitos; páginas com títulos existentes entram com “(importado)” e nunca substituem páginas.
 - **Exportar Markdown:** **Exportar página** inclui suas subpáginas; **Exportar espaço** inclui todas as páginas e modelos locais. Anexos locais viram dados portáteis dentro do Markdown.
 

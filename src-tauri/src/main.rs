@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
 
-use memobot_core::{BackupPage, CoreError, Page, PageCover, Store};
+use memobot_core::{BackupPage, CoreError, HistoryStatus, Page, PageCover, PageVersion, Store};
 use serde::Serialize;
 use std::{
     collections::HashMap,
@@ -337,6 +337,57 @@ fn update_page(
         )
         .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+fn list_page_versions(
+    id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Vec<PageVersion>, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .list_page_versions(&id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn restore_page_version(
+    id: String,
+    version_id: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Page, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .restore_page_version(&id, &version_id)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn page_history_status(state: tauri::State<'_, AppState>) -> Result<HistoryStatus, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .history_status()
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_history_limits(
+    max_versions: i64,
+    max_bytes: i64,
+    state: tauri::State<'_, AppState>,
+) -> Result<HistoryStatus, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .set_history_limits(max_versions, max_bytes)
+        .map_err(|error| error.to_string())
+}
 #[tauri::command]
 fn set_page_favorite(
     id: String,
@@ -438,6 +489,10 @@ fn main() {
             create_page,
             import_page,
             update_page,
+            list_page_versions,
+            restore_page_version,
+            page_history_status,
+            set_history_limits,
             set_page_favorite,
             delete_page,
             list_trash,

@@ -30,6 +30,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
   const [captureStatus, setCaptureStatus] = createSignal("");
   const [backupStatus, setBackupStatus] = createSignal(localStorage.getItem("memobot.backupStatus") || "Nenhum backup feito ainda.");
   const [backupBusy, setBackupBusy] = createSignal(false);
+  const [historyUsage, setHistoryUsage] = createSignal("Carregando histórico…");
   let backupInput!: HTMLInputElement;
   const applyCaptureShortcut = async () => {
     const shortcut = shortcutDraft().trim();
@@ -57,12 +58,21 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
       localStorage.setItem("memobot.backupStatus", `Falha no backup: ${status}`);
     } finally { setBackupBusy(false); }
   };
+  const applyHistoryLimits = async (patch: Partial<Pick<Settings, "historyMaxVersions" | "historyMaxBytes">>) => {
+    const next = { ...s(), ...patch };
+    set(patch);
+    try {
+      const status = await invoke<{ version_count: number; storage_bytes: number }>("set_history_limits", { maxVersions: next.historyMaxVersions, maxBytes: next.historyMaxBytes });
+      setHistoryUsage(`${status.version_count} versões · ${(status.storage_bytes / 1_048_576).toFixed(1)} MB usados`);
+    } catch { setHistoryUsage("Histórico disponível no app desktop."); }
+  };
 
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
     ref.querySelector<HTMLElement>("button")?.focus();
     const backupStatusChanged = (event: Event) => setBackupStatus((event as CustomEvent<string>).detail);
     window.addEventListener("memobot:backup-status", backupStatusChanged);
+    void invoke<{ version_count: number; storage_bytes: number }>("page_history_status").then((status) => setHistoryUsage(`${status.version_count} versões · ${(status.storage_bytes / 1_048_576).toFixed(1)} MB usados`)).catch(() => setHistoryUsage("Histórico disponível no app desktop."));
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.stopPropagation(); props.onClose(); }
       if (e.key === "Tab") { // mantém o foco dentro da janela
@@ -104,6 +114,9 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
 
         <Show when={section() === "editor"}>
           <Row title="Corretor ortográfico" hint="Sublinha palavras com erro ao escrever."><Toggle label="Corretor ortográfico" checked={s().spellcheck} onChange={(spellcheck) => set({ spellcheck })}/></Row>
+          <Row title="Versões por página" hint="0 desativa o histórico. Novas versões são agrupadas em intervalos de cinco minutos."><select class="backup-select" value={s().historyMaxVersions} onChange={(event) => void applyHistoryLimits({ historyMaxVersions: Number(event.currentTarget.value) })}><option value="0">Desativado</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="250">250</option><option value="500">500</option></select></Row>
+          <Row title="Limite de armazenamento"><select class="backup-select" value={s().historyMaxBytes} onChange={(event) => void applyHistoryLimits({ historyMaxBytes: Number(event.currentTarget.value) })}><option value={5 * 1_048_576}>5 MB</option><option value={10 * 1_048_576}>10 MB</option><option value={25 * 1_048_576}>25 MB</option><option value={50 * 1_048_576}>50 MB</option><option value={100 * 1_048_576}>100 MB</option><option value={250 * 1_048_576}>250 MB</option></select></Row>
+          <p class="backup-status" role="status">{historyUsage()}</p>
         </Show>
 
         <Show when={section() === "captura"}>
