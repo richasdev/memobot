@@ -9,7 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 memobot-core = { path = "crates/core" }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"

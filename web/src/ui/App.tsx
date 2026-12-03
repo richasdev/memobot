@@ -12,7 +12,8 @@ import { resolvedTheme, settings, updateSettings } from "./settings/store";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { EditorContextMenu, fileToMarkdown } from "./editor/ContextMenu";
 import { BlockEditor } from "./BlockEditor";
-import { downloadMarkdown, exportMarkdown, parseMarkdown, type ImportedPage } from "./markdownTransfer";
+import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage } from "./markdownTransfer";
+import { restoreAllAssets } from "./editor/assets";
 import { QuickCapture } from "./QuickCapture";
 
 const browserKey = "memobot.pages";
@@ -163,6 +164,71 @@ export default function App() {
       if (status() === "Salvando…") { await save(); continue; }
       return status() === "Salvo";
     }
+  };
+  let backupInFlight = false;
+  const backupNow = async () => {
+    if (!isDesktop) throw new Error("Backup automático está disponível no app desktop.");
+    const folder = settings().backupFolder;
+    if (!folder) throw new Error("Escolha uma pasta de destino nas Configurações → Backup.");
+    if (active() && !(await flush())) throw new Error("Salve a página aberta antes do backup.");
+    if (backupInFlight) return;
+    backupInFlight = true;
+    try {
+      const draft = await invoke<{ id: string; created_at: number; pages: { page: Page; cover: { src: string; y: number } | null }[] }>("begin_backup", { folder });
+      const markdown = await exportBackupMarkdown(draft.pages.map(({ page, cover }) => ({ ...page, cover })));
+      const path = await invoke<string>("finish_backup", { id: draft.id, markdown, retention: settings().backupRetention });
+      const timestamp = Date.now();
+      localStorage.setItem("memobot.backupLast", String(timestamp));
+      const status = `Último backup: ${new Date(timestamp).toLocaleString()}`;
+      localStorage.setItem("memobot.backupStatus", status);
+      window.dispatchEvent(new CustomEvent("memobot:backup-status", { detail: status }));
+      notify(`Backup salvo em ${path}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const status = `Falha no backup: ${message}`;
+      localStorage.setItem("memobot.backupStatus", status);
+      window.dispatchEvent(new CustomEvent("memobot:backup-status", { detail: status }));
+      throw error;
+    } finally {
+      backupInFlight = false;
+    }
+  };
+  const checkScheduledBackup = () => {
+    const pref = settings();
+    if (!isDesktop || !pref.backupFolder || pref.backupIntervalHours <= 0 || backupInFlight) return;
+    const last = Number(localStorage.getItem("memobot.backupLast") || 0);
+    if (Date.now() - last >= pref.backupIntervalHours * 60 * 60 * 1000) void backupNow().catch(() => undefined);
+  };
+  const restoreBackup = async (file: File) => {
+    if (!(await flush())) throw new Error("Salve a página aberta antes de restaurar.");
+    const source = await file.text();
+    if (!source.startsWith("<!-- memobot-backup:1 -->")) throw new Error("Escolha o arquivo memobot-export.md de um backup completo.");
+    if (!window.confirm("Restaurar este backup? Páginas com o mesmo ID terão título e conteúdo substituídos; as demais serão recriadas.")) return;
+    const assetManifest = source.match(/<!-- memobot-assets:([^>]+) -->/)?.[1];
+    if (!assetManifest) throw new Error("Backup sem manifesto de anexos.");
+    await restoreAllAssets(decodeURIComponent(assetManifest));
+    const incoming = await parseMarkdown(file);
+    const available = await call<Page[]>("list_pages");
+    const trash = await call<Page[]>("list_trash");
+    const known = new Map(available.map((page) => [page.id, page]));
+    const pending = [...incoming];
+    let count = 0;
+    while (pending.length) {
+      const index = pending.findIndex((page) => !page.parent_id || known.has(page.parent_id) || !pending.some((other) => other.id === page.parent_id));
+      const [page] = pending.splice(index < 0 ? 0 : index, 1);
+      if (trash.some((item) => item.id === page.id)) await call("restore_page", { id: page.id });
+      if (known.has(page.id) || trash.some((item) => item.id === page.id)) {
+        await call<Page>("update_page", { id: page.id, title: page.title, content: page.content, parentId: page.parent_id });
+      } else {
+        await call<Page>("import_page", { id: page.id, title: page.title, content: page.content, parentId: known.has(page.parent_id ?? "") ? page.parent_id : null });
+      }
+      await call("set_page_favorite", { id: page.id, favorite: page.favorite });
+      await setCover(page.id, page.cover);
+      known.set(page.id, { ...page, updated_at: new Date().toISOString(), deleted_at: null });
+      count += 1;
+    }
+    await refresh();
+    notify(`Backup restaurado: ${count} página(s).`);
   };
   const choose = async (page: Page) => { if (!(await flush())) return; if (!page.content.trim()) setMode("edit"); setActive(page); setTitle(page.title); setContent(page.content); localStorage.setItem("memobot.lastPage", page.id); };
   const scheduleSave = () => { setStatus("Salvando…"); clearTimeout(timer); timer = setTimeout(() => { timer = undefined; void save(); }, 550); };
@@ -358,6 +424,9 @@ export default function App() {
 
   onMount(() => {
     if (isDesktop) void invoke("set_capture_shortcut", { shortcut: settings().quickCaptureShortcut, enabled: settings().quickCaptureEnabled }).catch(() => notify("Atalho global indisponível. Confira Configurações → Captura rápida."));
+    const backupScheduler = window.setInterval(checkScheduledBackup, 5 * 60 * 1000);
+    checkScheduledBackup();
+    onCleanup(() => window.clearInterval(backupScheduler));
     void (async () => {
       let all: Page[];
       if (isDesktop) {
@@ -402,6 +471,6 @@ export default function App() {
     <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
     <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>
-    <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)}/></Show>
+    <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)} onBackup={backupNow} onRestore={restoreBackup}/></Show>
   </main>;
 }

@@ -10,10 +10,11 @@ export type DensityPref = "compact" | "default" | "relaxed";
 export type Settings = {
   theme: ThemePref; font: FontPref; size: SizePref; width: WidthPref; density: DensityPref;
   spellcheck: boolean; reduceMotion: boolean; sidebarFont: boolean; quickCaptureEnabled: boolean; quickCaptureShortcut: string;
+  backupFolder: string; backupIntervalHours: number; backupRetention: number;
 };
 
 const key = "memobot.settings";
-export const defaults: Settings = { theme: "light", font: "sans", size: "default", width: "full", density: "default", spellcheck: false, reduceMotion: false, sidebarFont: false, quickCaptureEnabled: true, quickCaptureShortcut: "Alt+Shift+Space" };
+export const defaults: Settings = { theme: "light", font: "sans", size: "default", width: "full", density: "default", spellcheck: false, reduceMotion: false, sidebarFont: false, quickCaptureEnabled: true, quickCaptureShortcut: "Alt+Shift+Space", backupFolder: "", backupIntervalHours: 24, backupRetention: 0 };
 
 const load = (): Settings => {
   try {

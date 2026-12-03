@@ -1,4 +1,4 @@
-import { inlineAssets, restoreMarkdownAssets } from "./editor/assets";
+import { exportAllAssets, inlineAssets, restoreMarkdownAssets } from "./editor/assets";
 import type { Cover } from "./cover/store";
 
 export type TransferPage = { id: string; parent_id: string | null; title: string; content: string; favorite: boolean; cover?: Cover | null };
@@ -10,6 +10,13 @@ export async function exportMarkdown(pages: TransferPage[]): Promise<string> {
   const records: string[] = [];
   for (const page of pages) records.push(`${openMarker(page)}\n${await inlineAssets(page.content)}\n<!-- /memobot-page -->`);
   return `<!-- memobot-export:1 -->\n\n${records.join("\n\n")}\n`;
+}
+
+/** Snapshot companion format keeps memo IDs stable and packs every IndexedDB attachment into the same file. */
+export async function exportBackupMarkdown(pages: TransferPage[]): Promise<string> {
+  const records = pages.map((page) => `${openMarker(page)}\n${page.content}\n<!-- /memobot-page -->`);
+  const assets = encodeURIComponent(JSON.stringify(await exportAllAssets()));
+  return `<!-- memobot-backup:1 -->\n\n${records.join("\n\n")}\n\n<!-- memobot-assets:${assets} -->\n`;
 }
 
 export async function parseMarkdown(file: File): Promise<ImportedPage[]> {

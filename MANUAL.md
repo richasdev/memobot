@@ -70,6 +70,12 @@ No macOS, o app e o servidor MCP usam o mesmo banco SQLite:
 ~/Library/Application Support/Memobot/memobot.db
 ```
 
+## Backup e restauração
+
+Em **Configurações → Backup**, escolha uma pasta, defina o intervalo e clique em **Fazer backup agora**. O app cria uma nova pasta `memobot-backup-*` com o snapshot SQLite, um Markdown de restauração e os anexos locais. A cópia do banco é consistente mesmo com o app aberto. O backup automático roda quando o intervalo vence enquanto o app está aberto; **0** em “Manter backups” conserva todas as cópias. Com um limite maior que zero, somente pastas completas criadas pelo Memobot podem ser removidas.
+
+Para recuperar notas e anexos no app, use **Restaurar páginas e anexos** e selecione `memobot-export.md`; o Memobot pede confirmação antes de substituir conteúdo com o mesmo ID. Para recuperar o banco inteiro, feche o app, guarde o banco atual e copie o `memobot.db` do backup para o caminho acima. Depois abra o app e restaure os anexos pelo arquivo Markdown do mesmo backup.
+
 ## Uso offline
 
 Criar, editar, pesquisar e consultar notas pelo app funciona sem internet. Provedores de IA remotos precisam de conexão; Ollama e LM Studio usam um serviço local. O servidor MCP roda localmente, mas o Claude precisa de internet para conversar com ele.

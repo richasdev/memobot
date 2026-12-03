@@ -1,9 +1,10 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 import { type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
 
-type Section = "aparencia" | "editor" | "captura" | "atalhos";
-const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["atalhos", "Atalhos"]];
+type Section = "aparencia" | "editor" | "captura" | "backup" | "atalhos";
+const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["backup", "Backup"], ["atalhos", "Atalhos"]];
 
 const shortcuts: [string, string][] = [
   ["⌘ N", "Nova página"], ["⌘ K", "Buscar"], ["⌘ E", "Ler / editar"], ["⌘ J", "Abrir o Memo (IA)"],
@@ -21,12 +22,15 @@ const Toggle = (props: { checked: boolean; onChange: (v: boolean) => void; label
 const Row = (props: { title: string; hint?: string; children: JSX.Element }) =>
   <div class="set-row"><div class="set-text"><strong>{props.title}</strong><Show when={props.hint}><span>{props.hint}</span></Show></div><div class="set-control">{props.children}</div></div>;
 
-export function SettingsDialog(props: { onClose: () => void }) {
+export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void> }) {
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
   const [shortcutDraft, setShortcutDraft] = createSignal(s().quickCaptureShortcut);
   const [captureStatus, setCaptureStatus] = createSignal("");
+  const [backupStatus, setBackupStatus] = createSignal(localStorage.getItem("memobot.backupStatus") || "Nenhum backup feito ainda.");
+  const [backupBusy, setBackupBusy] = createSignal(false);
+  let backupInput!: HTMLInputElement;
   const applyCaptureShortcut = async () => {
     const shortcut = shortcutDraft().trim();
     if (!shortcut) { setCaptureStatus("Informe um atalho."); return; }
@@ -35,10 +39,30 @@ export function SettingsDialog(props: { onClose: () => void }) {
       set({ quickCaptureShortcut: shortcut }); setCaptureStatus("Atalho salvo.");
     } catch { setCaptureStatus("Atalho em conflito ou inválido; o atalho anterior foi mantido."); }
   };
+  const chooseBackupFolder = async () => {
+    try {
+      const selected = await open({ directory: true, multiple: false, title: "Escolher pasta de backup" });
+      if (typeof selected === "string") set({ backupFolder: selected });
+    } catch { setBackupStatus("Não foi possível escolher a pasta."); }
+  };
+  const runBackup = async () => {
+    setBackupBusy(true);
+    try {
+      await props.onBackup();
+      const status = localStorage.getItem("memobot.backupStatus") || "Backup concluído.";
+      setBackupStatus(status);
+    } catch (error) {
+      const status = error instanceof Error ? error.message : String(error);
+      setBackupStatus(`Falha no backup: ${status}`);
+      localStorage.setItem("memobot.backupStatus", `Falha no backup: ${status}`);
+    } finally { setBackupBusy(false); }
+  };
 
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
     ref.querySelector<HTMLElement>("button")?.focus();
+    const backupStatusChanged = (event: Event) => setBackupStatus((event as CustomEvent<string>).detail);
+    window.addEventListener("memobot:backup-status", backupStatusChanged);
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") { e.stopPropagation(); props.onClose(); }
       if (e.key === "Tab") { // mantém o foco dentro da janela
@@ -49,11 +73,11 @@ export function SettingsDialog(props: { onClose: () => void }) {
       }
     };
     window.addEventListener("keydown", key, true);
-    onCleanup(() => { window.removeEventListener("keydown", key, true); prev?.focus?.(); });
+    onCleanup(() => { window.removeEventListener("keydown", key, true); window.removeEventListener("memobot:backup-status", backupStatusChanged); prev?.focus?.(); });
   });
 
   return <div class="modal-backdrop settings-backdrop" role="presentation" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
-    <div class="settings" ref={ref} role="dialog" aria-modal="true" aria-label="Configurações">
+      <div class="settings" ref={ref} role="dialog" aria-modal="true" aria-label="Configurações">
       <nav class="set-nav">
         <div class="set-nav-title">Configurações</div>
         <For each={sections}>{([id, label]) => <button classList={{ on: section() === id }} aria-current={section() === id ? "page" : undefined} onClick={() => setSection(id)}>{label}</button>}</For>
@@ -86,6 +110,15 @@ export function SettingsDialog(props: { onClose: () => void }) {
           <Row title="Atalho global" hint="Abre uma janela pequena para salvar na Caixa de entrada."><Toggle label="Ativar captura rápida" checked={s().quickCaptureEnabled} onChange={(quickCaptureEnabled) => { void invoke("set_capture_shortcut", { shortcut: s().quickCaptureShortcut, enabled: quickCaptureEnabled }).then(() => { set({ quickCaptureEnabled }); setCaptureStatus(quickCaptureEnabled ? "Atalho ativado." : "Atalho desativado."); }).catch(() => setCaptureStatus("Atalho em conflito; o ajuste anterior foi mantido.")); }}/></Row>
           <Row title="Combinação de teclas" hint="Exemplo padrão: Alt+Shift+Space (⌥⇧Space)."><div class="capture-shortcut-controls"><input class="capture-shortcut-input" value={shortcutDraft()} onInput={(event) => setShortcutDraft(event.currentTarget.value)} aria-label="Atalho global da captura"/><button class="secondary" onClick={() => void applyCaptureShortcut()}>Aplicar</button></div></Row>
           <Show when={captureStatus()}><p class="capture-shortcut-status" role="status">{captureStatus()}</p></Show>
+        </Show>
+
+        <Show when={section() === "backup"}>
+          <Row title="Pasta de destino" hint="Os arquivos existentes nunca são substituídos."><div class="backup-folder-controls"><span title={s().backupFolder || "Nenhuma pasta escolhida"}>{s().backupFolder || "Escolha uma pasta"}</span><button class="secondary" onClick={() => void chooseBackupFolder()}>Escolher…</button></div></Row>
+          <Row title="Intervalo automático" hint="O app cria o backup quando o intervalo vence, enquanto estiver aberto."><select class="backup-select" value={s().backupIntervalHours} onChange={(event) => set({ backupIntervalHours: Number(event.currentTarget.value) })}><option value="0">Desligado</option><option value="24">Diário</option><option value="168">Semanal</option><option value="720">Mensal</option></select></Row>
+          <Row title="Manter backups" hint="0 mantém todos. Quando definido, só backups completos antigos do Memobot são removidos."><input class="backup-retention" type="number" min="0" max="1000" value={s().backupRetention} onChange={(event) => set({ backupRetention: Math.max(0, Number(event.currentTarget.value) || 0) })} aria-label="Quantidade de backups a manter"/></Row>
+          <Row title="Backup manual"><button class="secondary" disabled={backupBusy() || !s().backupFolder} onClick={() => void runBackup()}>{backupBusy() ? "Salvando…" : "Fazer backup agora"}</button></Row>
+          <Row title="Restaurar páginas e anexos" hint="Escolha o memobot-export.md. O app confirma antes de substituir páginas com o mesmo ID."><input ref={backupInput} type="file" accept=".md,text/markdown" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void props.onRestore(file).then(() => setBackupStatus("Backup restaurado.")).catch((error) => setBackupStatus(error instanceof Error ? error.message : String(error))); }}/><button class="secondary" onClick={() => backupInput.click()}>Escolher exportação…</button></Row>
+          <p class="backup-status" role="status">{backupStatus()}</p>
         </Show>
 
         <Show when={section() === "atalhos"}>

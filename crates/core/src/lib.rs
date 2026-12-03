@@ -1,3 +1,4 @@
+use rusqlite::backup::Backup;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -48,6 +49,12 @@ pub struct StoredBlock {
 pub struct PageCover {
     pub src: String,
     pub y: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BackupPage {
+    pub page: Page,
+    pub cover: Option<PageCover>,
 }
 
 impl PageCover {
@@ -280,6 +287,40 @@ impl Store {
 
     pub fn in_memory() -> Result<Self> {
         Self::configure(Connection::open_in_memory()?)
+    }
+
+    pub fn backup_to(&self, path: impl AsRef<Path>) -> Result<Vec<BackupPage>> {
+        let mut destination = Connection::open(path)?;
+        Backup::new(&self.conn, &mut destination)?.run_to_completion(
+            64,
+            Duration::from_millis(5),
+            None,
+        )?;
+        let mut statement = destination.prepare(
+            "SELECT id,parent_id,title,content,updated_at,favorite,deleted_at FROM pages
+             WHERE deleted_at IS NULL ORDER BY title COLLATE NOCASE",
+        )?;
+        let pages = statement
+            .query_map([], row_page)?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        drop(statement);
+        let mut output = Vec::with_capacity(pages.len());
+        for page in pages {
+            let cover = destination
+                .query_row(
+                    "SELECT src,y FROM page_covers WHERE page_id=?1 AND src IS NOT NULL",
+                    [&page.id],
+                    |row| {
+                        Ok(PageCover {
+                            src: row.get(0)?,
+                            y: row.get(1)?,
+                        })
+                    },
+                )
+                .optional()?;
+            output.push(BackupPage { page, cover });
+        }
+        Ok(output)
     }
 
     fn configure(conn: Connection) -> Result<Self> {

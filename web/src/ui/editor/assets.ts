@@ -61,6 +61,34 @@ export async function inlineAssets(markdown: string): Promise<string> {
   return result;
 }
 
+/** Inclui todos os arquivos locais no backup, inclusive os ainda sem referência em uma página ativa. */
+export async function exportAllAssets(): Promise<{ id: string; name: string; type: string; created: number; data: string }[]> {
+  const assets = await tx<Asset[]>("readonly", (store) => store.getAll());
+  return Promise.all(assets.map(async (asset) => ({
+    id: asset.id,
+    name: asset.name,
+    type: asset.type,
+    created: asset.created,
+    data: await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error("Não foi possível incluir os anexos no backup."));
+      reader.readAsDataURL(asset.blob);
+    }),
+  })));
+}
+
+/** Restaura os mesmos IDs locais para que `memo:<id>` continue apontando ao arquivo certo. */
+export async function restoreAllAssets(serialized: string): Promise<void> {
+  const assets = JSON.parse(serialized) as { id: string; name: string; type: string; created: number; data: string }[];
+  if (!Array.isArray(assets) || assets.length > 100_000) throw new Error("Manifesto de anexos inválido.");
+  for (const asset of assets) {
+    if (!/^[a-zA-Z0-9]+$/.test(asset.id) || typeof asset.data !== "string" || !asset.data.startsWith("data:")) continue;
+    const blob = await (await fetch(asset.data)).blob();
+    await tx("readwrite", (store) => store.put({ id: asset.id, name: asset.name, type: asset.type, created: asset.created, blob } satisfies Asset));
+  }
+}
+
 /** Restore portable data URLs into this device's local asset store. */
 export async function restoreMarkdownAssets(markdown: string): Promise<string> {
   const pattern = /data:([\w.+/-]+);base64,([A-Za-z0-9+/=]+)/g;

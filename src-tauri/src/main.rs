@@ -1,13 +1,153 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod ai;
 
-use memobot_core::{CoreError, Page, PageCover, Store};
-use std::sync::Mutex;
+use memobot_core::{BackupPage, CoreError, Page, PageCover, Store};
+use serde::Serialize;
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::Mutex,
+    time::{SystemTime, UNIX_EPOCH},
+};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 struct AppState(Mutex<Store>);
 struct CaptureShortcut(Mutex<Option<String>>);
+struct BackupSessions(Mutex<HashMap<String, PathBuf>>);
+
+#[derive(Serialize)]
+struct BackupDraft {
+    id: String,
+    created_at: u128,
+    pages: Vec<BackupPage>,
+}
+
+#[derive(Serialize, serde::Deserialize)]
+struct BackupManifest {
+    app: String,
+    format: u8,
+    created_at: u128,
+    completed: bool,
+    page_count: usize,
+}
+
+#[tauri::command]
+fn begin_backup(
+    folder: String,
+    state: tauri::State<'_, AppState>,
+    sessions: tauri::State<'_, BackupSessions>,
+) -> Result<BackupDraft, String> {
+    let root = PathBuf::from(folder)
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    if !root.is_dir() {
+        return Err("Escolha uma pasta existente para os backups.".into());
+    }
+    let created_at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|error| error.to_string())?
+        .as_millis();
+    let mut directory = root.join(format!("memobot-backup-{created_at}"));
+    let mut suffix = 1_u32;
+    while directory.exists() {
+        directory = root.join(format!("memobot-backup-{created_at}-{suffix}"));
+        suffix += 1;
+    }
+    std::fs::create_dir(&directory).map_err(|error| error.to_string())?;
+    let pages = match state
+        .0
+        .lock()
+        .unwrap()
+        .backup_to(directory.join("memobot.db"))
+    {
+        Ok(pages) => pages,
+        Err(error) => return Err(error.to_string()),
+    };
+    let manifest = BackupManifest {
+        app: "dev.uemura.memobot".into(),
+        format: 1,
+        created_at,
+        completed: false,
+        page_count: pages.len(),
+    };
+    std::fs::write(
+        directory.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let id = uuid::Uuid::new_v4().to_string();
+    sessions.0.lock().unwrap().insert(id.clone(), directory);
+    Ok(BackupDraft {
+        id,
+        created_at,
+        pages,
+    })
+}
+
+#[tauri::command]
+fn finish_backup(
+    id: String,
+    markdown: String,
+    retention: usize,
+    sessions: tauri::State<'_, BackupSessions>,
+) -> Result<String, String> {
+    let directory = sessions
+        .0
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| "A sessão de backup expirou.".to_string())?;
+    let mut export = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("memobot-export.md"))
+        .map_err(|error| error.to_string())?;
+    std::io::Write::write_all(&mut export, markdown.as_bytes())
+        .map_err(|error| error.to_string())?;
+    let mut manifest: BackupManifest = serde_json::from_slice(
+        &std::fs::read(directory.join("manifest.json")).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    manifest.completed = true;
+    std::fs::write(
+        directory.join("manifest.json"),
+        serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
+    )
+    .map_err(|error| error.to_string())?;
+    let parent = directory
+        .parent()
+        .ok_or_else(|| "Pasta de backup inválida.".to_string())?;
+    if retention > 0 {
+        let mut backups = std::fs::read_dir(parent)
+            .map_err(|error| error.to_string())?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                if !entry.file_type().ok()?.is_dir()
+                    || !entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("memobot-backup-")
+                {
+                    return None;
+                }
+                let manifest: BackupManifest = serde_json::from_slice(
+                    &std::fs::read(entry.path().join("manifest.json")).ok()?,
+                )
+                .ok()?;
+                (manifest.app == "dev.uemura.memobot" && manifest.completed)
+                    .then_some((manifest.created_at, entry.path()))
+            })
+            .collect::<Vec<_>>();
+        backups.sort_by_key(|(created_at, _)| std::cmp::Reverse(*created_at));
+        for (_, old_path) in backups.into_iter().skip(retention) {
+            std::fs::remove_dir_all(old_path).map_err(|error| error.to_string())?;
+        }
+    }
+    sessions.0.lock().unwrap().remove(&id);
+    Ok(directory.to_string_lossy().into_owned())
+}
 
 #[tauri::command]
 fn quick_capture(content: String, state: tauri::State<'_, AppState>) -> Result<Page, String> {
@@ -258,9 +398,11 @@ fn main() {
                 })
                 .build(),
         )
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             app.manage(ai::ChatClient::default());
             app.manage(CaptureShortcut(Mutex::new(None)));
+            app.manage(BackupSessions(Mutex::new(HashMap::new())));
             let path = std::env::var_os("MEMOBOT_DB_PATH")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| {
@@ -286,6 +428,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             quick_capture,
             set_capture_shortcut,
+            begin_backup,
+            finish_backup,
             list_pages,
             get_page,
             get_page_cover,
