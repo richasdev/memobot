@@ -243,6 +243,12 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .backlinks button:hover{background:var(--hover)}
 .backlinks button span{color:var(--muted)}
 .backlinks button:focus-visible,.wiki-menu button:focus-visible{outline:2px solid var(--text);outline-offset:1px}
+.template-menu{position:fixed;z-index:70;top:116px;left:12px;width:min(250px,calc(100vw - 24px));max-height:60vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 28px #0002}
+.template-menu>strong{display:block;padding:7px 9px;color:var(--muted);font-size:11px;font-weight:500}
+.template-menu button{display:flex;width:100%;align-items:center;gap:9px;padding:8px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
+.template-menu button>span{width:16px;color:var(--muted);text-align:center}
+.template-menu button:hover,.template-menu button:focus-visible{background:var(--hover);outline:0}
+.sidebar .side-item kbd{margin-left:auto;color:var(--muted);font-size:10px}
 .reader code{padding:.1em .35em;border-radius:4px;background:var(--hover);font:.85em var(--mono)}
 .reader pre.code{margin:0 0 .8em;padding:14px 16px;border-radius:6px;background:var(--side);overflow:auto;font:13px/1.55 var(--mono)}
 .reader pre.code code{padding:0;background:none}

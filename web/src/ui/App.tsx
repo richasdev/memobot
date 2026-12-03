@@ -12,9 +12,10 @@ import { resolvedTheme, settings, updateSettings } from "./settings/store";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { EditorContextMenu, fileToMarkdown } from "./editor/ContextMenu";
 import { BlockEditor } from "./BlockEditor";
-import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage } from "./markdownTransfer";
+import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage, type ImportedMarkdown } from "./markdownTransfer";
 import { restoreAllAssets } from "./editor/assets";
 import { QuickCapture } from "./QuickCapture";
+import { loadTemplates, mergeTemplates, saveTemplates, type PageTemplate } from "./templates";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -80,6 +81,8 @@ export default function App() {
   const [active, setActive] = createSignal<Page | null>(null);
   const [title, setTitle] = createSignal("");
   const [content, setContent] = createSignal("");
+  const [templates, setTemplates] = createSignal<PageTemplate[]>(loadTemplates());
+  const [templateMenu, setTemplateMenu] = createSignal(false);
   const [query, setQuery] = createSignal("");
   const [status, setStatus] = createSignal("Salvo");
   const [sidebar, setSidebar] = createSignal(true);
@@ -147,6 +150,7 @@ export default function App() {
   const [trashOpen, setTrashOpen] = createSignal(false);
   const [trashPages, setTrashPages] = createSignal<Page[]>([]);
   const [importPages, setImportPages] = createSignal<ImportedPage[] | null>(null);
+  const [importTemplates, setImportTemplates] = createSignal<PageTemplate[]>([]);
   let importInput!: HTMLInputElement;
   let editorRef!: HTMLTextAreaElement;
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; editor: HTMLTextAreaElement; onChange: (value: string) => void } | null>(null);
@@ -211,7 +215,7 @@ export default function App() {
     backupInFlight = true;
     try {
       const draft = await invoke<{ id: string; created_at: number; pages: { page: Page; cover: { src: string; y: number } | null }[] }>("begin_backup", { folder });
-      const markdown = await exportBackupMarkdown(draft.pages.map(({ page, cover }) => ({ ...page, cover })));
+      const markdown = await exportBackupMarkdown(draft.pages.map(({ page, cover }) => ({ ...page, cover })), templates());
       const path = await invoke<string>("finish_backup", { id: draft.id, markdown, retention: settings().backupRetention });
       const timestamp = Date.now();
       localStorage.setItem("memobot.backupLast", String(timestamp));
@@ -243,7 +247,8 @@ export default function App() {
     const assetManifest = source.match(/<!-- memobot-assets:([^>]+) -->/)?.[1];
     if (!assetManifest) throw new Error("Backup sem manifesto de anexos.");
     await restoreAllAssets(decodeURIComponent(assetManifest));
-    const incoming = await parseMarkdown(file);
+    const parsed = await parseMarkdown(file);
+    const incoming = parsed.pages;
     const available = await call<Page[]>("list_pages");
     const trash = await call<Page[]>("list_trash");
     const known = new Map(available.map((page) => [page.id, page]));
@@ -263,12 +268,33 @@ export default function App() {
       known.set(page.id, { ...page, updated_at: new Date().toISOString(), deleted_at: null });
       count += 1;
     }
+    if (parsed.templates.length) { const merged = mergeTemplates(templates(), parsed.templates); setTemplates(merged); saveTemplates(merged); }
     await refresh();
     notify(`Backup restaurado: ${count} página(s).`);
   };
   const choose = async (page: Page) => { if (!(await flush())) return; setWiki(null); if (!page.content.trim()) setMode("edit"); setActive(page); setTitle(page.title); setContent(page.content); localStorage.setItem("memobot.lastPage", page.id); };
   const scheduleSave = () => { setStatus("Salvando…"); clearTimeout(timer); timer = setTimeout(() => { timer = undefined; void save(); }, 550); };
   const create = async (parentId: string | null = null) => { if (!(await flush())) return; setWiki(null); const page = await call<Page>("create_page", { title: "", parentId }); await refresh(); setMode("edit"); setActive(page); setTitle(page.title); setContent(""); localStorage.setItem("memobot.lastPage", page.id); setTimeout(() => document.querySelector<HTMLInputElement>(".title-input")?.focus(), 0); };
+  const createFromTemplate = async (template: PageTemplate) => {
+    const now = new Date();
+    const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    const dateTitle = template.id === "daily" ? `Diário · ${new Intl.DateTimeFormat(navigator.language, { dateStyle: "long" }).format(now)}` : "";
+    setTemplateMenu(false);
+    if (template.id === "daily") {
+      const storageKey = `memobot.daily.${dateKey}`;
+      let existing = pages().find((page) => page.id === localStorage.getItem(storageKey)) ?? pages().find((page) => page.title === dateTitle);
+      if (!existing) {
+        const trashed = (await call<Page[]>("list_trash")).find((page) => page.id === localStorage.getItem(storageKey));
+        if (trashed) { await call("restore_page", { id: trashed.id }); await refresh(); existing = pages().find((page) => page.id === trashed.id); }
+      }
+      if (existing) { localStorage.setItem(storageKey, existing.id); await choose(existing); return; }
+    }
+    if (!(await flush())) return;
+    const page = await call<Page>("create_page", { title: dateTitle || template.title, content: template.content, parentId: null });
+    if (template.id === "daily") localStorage.setItem(`memobot.daily.${dateKey}`, page.id);
+    await refresh(); setMode("edit"); setActive(page); setTitle(page.title); setContent(page.content); localStorage.setItem("memobot.lastPage", page.id);
+    setTimeout(() => document.querySelector<HTMLInputElement>(".title-input")?.focus(), 0);
+  };
   const move = async (id: string, parentId: string | null) => {
     const isActive = active()?.id === id;
     if (isActive && !(await flush())) return;
@@ -301,7 +327,7 @@ export default function App() {
     try {
       const all = await call<Page[]>("list_pages");
       const pagesWithCovers = await Promise.all(all.map(async (page) => ({ ...page, cover: await getCover(page.id) })));
-      downloadMarkdown(await exportMarkdown(pagesWithCovers), "memobot-export.md");
+      downloadMarkdown(await exportMarkdown(pagesWithCovers, templates()), "memobot-export.md");
       notify("Exportação Markdown pronta.");
     } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível exportar."); }
   };
@@ -320,9 +346,11 @@ export default function App() {
   };
   const chooseMarkdown = async (files: FileList | null) => {
     if (!files?.length) return;
+    setImportTemplates([]);
     try {
-      const parsed = await Promise.all([...files].filter((file) => file.name.toLowerCase().endsWith(".md") || file.type === "text/markdown" || file.type === "text/plain").map(parseMarkdown));
-      const imported = parsed.flat();
+      const parsed: ImportedMarkdown[] = await Promise.all([...files].filter((file) => file.name.toLowerCase().endsWith(".md") || file.type === "text/markdown" || file.type === "text/plain").map(parseMarkdown));
+      const imported = parsed.flatMap((document) => document.pages);
+      setImportTemplates(parsed.flatMap((document) => document.templates));
       if (!imported.length) throw new Error("Escolha um ou mais arquivos Markdown.");
       setImportPages(imported);
     } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível importar."); }
@@ -351,7 +379,9 @@ export default function App() {
         if (page.favorite) await call("set_page_favorite", { id: created.id, favorite: true });
         if (page.cover) await setCover(created.id, page.cover);
       }
-      setImportPages(null); await refresh(); notify(`Importadas ${incoming.length} páginas.`);
+      const templatesToImport = importTemplates();
+      if (templatesToImport.length) { const merged = mergeTemplates(templates(), templatesToImport); setTemplates(merged); saveTemplates(merged); }
+      setImportPages(null); setImportTemplates([]); await refresh(); notify(`Importadas ${incoming.length} páginas${templatesToImport.length ? ` e ${templatesToImport.length} modelos` : ""}.`);
     } catch (error) { notify(`Importação parcial. ${error instanceof Error ? error.message : "Tente novamente."}`); await refresh(); }
   };
   const filtered = createMemo(() => { const q = query().trim().toLowerCase(); return q ? pages().filter((p) => `${p.title} ${p.content}`.toLowerCase().includes(q)) : pages(); });
@@ -459,6 +489,7 @@ export default function App() {
   };
 
   onMount(() => {
+    if (!localStorage.getItem("memobot.templates")) saveTemplates(templates());
     if (isDesktop) void invoke("set_capture_shortcut", { shortcut: settings().quickCaptureShortcut, enabled: settings().quickCaptureEnabled }).catch(() => notify("Atalho global indisponível. Confira Configurações → Captura rápida."));
     const backupScheduler = window.setInterval(checkScheduledBackup, 5 * 60 * 1000);
     checkScheduledBackup();
@@ -482,7 +513,7 @@ export default function App() {
       if (page && !active()) { setActive(page); setTitle(page.title); setContent(page.content); }
       initialized = true;
     })();
-    const keyboard = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && active()) { event.preventDefault(); toggleMode(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") { event.preventDefault(); void create(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); document.querySelector<HTMLInputElement>(".search input")?.focus(); } if ((event.metaKey || event.ctrlKey) && event.key === "\\") { event.preventDefault(); setSidebar((v) => !v); } if ((event.metaKey || event.ctrlKey) && event.key === ",") { event.preventDefault(); setPrefs((v) => !v); } if ((event.metaKey && event.ctrlKey && event.key.toLowerCase() === "f") || (event.key === "F11" && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); void toggleFullscreen(); } };
+    const keyboard = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && active()) { event.preventDefault(); toggleMode(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") { event.preventDefault(); if (event.shiftKey) setTemplateMenu((value) => !value); else void create(); } if (event.key === "Escape") setTemplateMenu(false); if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); document.querySelector<HTMLInputElement>(".search input")?.focus(); } if ((event.metaKey || event.ctrlKey) && event.key === "\\") { event.preventDefault(); setSidebar((v) => !v); } if ((event.metaKey || event.ctrlKey) && event.key === ",") { event.preventDefault(); setPrefs((v) => !v); } if ((event.metaKey && event.ctrlKey && event.key.toLowerCase() === "f") || (event.key === "F11" && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); void toggleFullscreen(); } };
     window.addEventListener("keydown", keyboard);
     const fullscreenChange = () => setFullscreen(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", fullscreenChange);
@@ -495,7 +526,7 @@ export default function App() {
 
   const saving = () => status() !== "Salvo";
   return <main class={`shell ${isDesktop ? "desktop" : ""} ${fullscreen() ? "fullscreen" : ""} ${!sidebar() ? "sidebar-hidden" : ""}`}>
-    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => void openTrash()}><span class="side-icon">⌑</span>Lixeira</button><button class="side-item" onClick={() => importInput.click()}><span class="side-icon">↑</span>Importar Markdown</button><Show when={active()}><button class="side-item" onClick={() => void exportCurrentPage()}><span class="side-icon">↓</span>Exportar página</button></Show><button class="side-item" onClick={() => void exportSpace()}><span class="side-icon">↓</span>Exportar espaço</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div><input ref={importInput} type="file" accept=".md,text/markdown,text/plain" multiple hidden onChange={(event) => void chooseMarkdown(event.currentTarget.files)}/></aside></Show>
+    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><button class="side-item" aria-expanded={templateMenu()} onClick={() => setTemplateMenu((value) => !value)} title="Criar página a partir de um modelo (⌘⇧N)"><span class="side-icon">▤</span>Modelos <kbd>⌘⇧N</kbd></button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => void openTrash()}><span class="side-icon">⌑</span>Lixeira</button><button class="side-item" onClick={() => importInput.click()}><span class="side-icon">↑</span>Importar Markdown</button><Show when={active()}><button class="side-item" onClick={() => void exportCurrentPage()}><span class="side-icon">↓</span>Exportar página</button></Show><button class="side-item" onClick={() => void exportSpace()}><span class="side-icon">↓</span>Exportar espaço</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div><input ref={importInput} type="file" accept=".md,text/markdown,text/plain" multiple hidden onChange={(event) => void chooseMarkdown(event.currentTarget.files)}/></aside></Show><Show when={templateMenu()}><div class="template-menu" role="listbox" aria-label="Modelos de página"><strong>Nova página de modelo</strong><For each={templates()}>{(template) => <button role="option" onClick={() => void createFromTemplate(template)}><span aria-hidden="true">{template.id === "daily" ? "◷" : template.id === "meeting" ? "▤" : "⌁"}</span>{template.title}</button>}</For></div></Show>
     <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"} fallback={<span class="save-status" aria-live="polite">{saving() ? status() : ""}</span>}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active() && mode() === "edit"}><button class="mode-toggle" title="Alternar modo de edição" aria-pressed={editorStyle() === "blocks"} onClick={toggleEditorStyle}>{editorStyle() === "blocks" ? "Markdown" : "Blocos"}</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
       <Show when={active()} fallback={<div class="empty"><div class="empty-inner"><Mascot size={88} lines class="empty-mascot"/><button class="ghost strong" onClick={() => void create()}>＋ Nova página <kbd>⌘N</kbd></button></div></div>}>
         <PageCover pageId={active()!.id}/><article class="editor" onInput={(event) => syncWiki(event as InputEvent)} onKeyDown={wikiKeyDown}><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={mode() === "edit" && editorStyle() === "markdown" && slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><Show when={slashQuery()}><strong>Blocos · {slashQuery()}</strong></Show><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => { const meta = blockMeta(label, value); const prev = () => (i() > 0 ? blockMeta(...slashItems()[i() - 1]).group : ""); return <><Show when={!slashQuery() && prev() !== meta.group}><div class="slash-group">{meta.group}</div></Show><button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseMove={() => { if (st().index !== i()) setSlash({ ...st(), index: i() }); }} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span class="slash-icon" aria-hidden="true">{meta.icon}</span><span class="slash-label">{label}</span><Show when={meta.hint}><kbd>{meta.hint}</kbd></Show></button></>; }}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} pages={pages()} onNavigate={(id) => { const page = pages().find((item) => item.id === id); if (page) void choose(page); }} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}>{editorStyle() === "blocks" ? <BlockEditor value={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onContextMenu={showEditorMenu} onError={notify}/> : <textarea ref={editorRef} class="content-input" onContextMenu={(e) => showEditorMenu(e, e.currentTarget)} onPaste={(e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { const files = [...(e.dataTransfer?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/>}</Show><Show when={wiki()}>{(state) => <div class="wiki-menu" role="listbox" aria-label="Vincular página" style={{ top: `${state().top}px`, left: `${state().left}px` }}><strong>Vincular página</strong><For each={wikiItems()} fallback={<p class="wiki-empty">Nenhuma página encontrada</p>}>{(page, index) => <button role="option" aria-selected={state().index === index()} classList={{ selected: state().index === index() }} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setWiki({ ...state(), index: index() })} onClick={() => insertWikiLink(page)}><span aria-hidden="true">▤</span>{page.title || "Sem título"}</button>}</For></div>}</Show></article><Show when={backlinks().length > 0}><section class="backlinks" aria-label="Links para esta página"><h2>Backlinks</h2><For each={backlinks()}>{(page) => <button onClick={() => void choose(page)}>{page.title || "Sem título"}<span>↗</span></button>}</For></section></Show>
@@ -503,7 +534,7 @@ export default function App() {
     </section>
     <Show when={deleteId()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDeleteId(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Mover para a lixeira?</h2><p>A página e suas subpáginas poderão ser restauradas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setDeleteId(null)}>Cancelar</button><button class="secondary" onClick={() => void remove()}>Mover</button></div></section></div></Show>
     <Show when={trashOpen()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setTrashOpen(false); }}><section class="dialog trash-dialog" role="dialog" aria-modal="true" aria-labelledby="trash-title"><header><h2 id="trash-title">Lixeira</h2><button class="icon-button" aria-label="Fechar lixeira" onClick={() => setTrashOpen(false)}>×</button></header><Show when={trashPages().length > 0} fallback={<p>A lixeira está vazia.</p>}><div class="trash-list"><For each={trashPages()}>{(page) => <div class="trash-row"><span>{page.title || "Sem título"}</span><button class="secondary" onClick={() => void restore(page)}>Restaurar</button></div>}</For></div></Show></section></div></Show>
-    <Show when={importPages()}>{(incoming) => { const names = incoming().map((page) => page.title.trim().toLocaleLowerCase()); const conflicts = incoming().filter((page, index) => pages().some((existing) => existing.title.trim().toLocaleLowerCase() === names[index]) || names.indexOf(names[index]) !== index); return <div class="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setImportPages(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><h2 id="import-title">Importar Markdown</h2><p>{incoming().length} página(s) encontrada(s). {conflicts.length ? `${conflicts.length} título(s) já existem e receberão “(importado)”.` : "Nenhum conflito de título."} Páginas existentes não serão substituídas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setImportPages(null)}>Cancelar</button><button class="secondary" onClick={() => void confirmImport()}>Importar</button></div></section></div>; }}</Show>
+    <Show when={importPages()}>{(incoming) => { const names = incoming().map((page) => page.title.trim().toLocaleLowerCase()); const conflicts = incoming().filter((page, index) => pages().some((existing) => existing.title.trim().toLocaleLowerCase() === names[index]) || names.indexOf(names[index]) !== index); return <div class="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setImportPages(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><h2 id="import-title">Importar Markdown</h2><p>{incoming().length} página(s) encontrada(s). {conflicts.length ? `${conflicts.length} título(s) já existem e receberão “(importado)”.` : "Nenhum conflito de título."} Páginas existentes não serão substituídas. {importTemplates().length ? `${importTemplates().length} modelo(s) também serão importados.` : ""}</p><div class="dialog-actions"><button class="secondary" onClick={() => setImportPages(null)}>Cancelar</button><button class="secondary" onClick={() => void confirmImport()}>Importar</button></div></section></div>; }}</Show>
     <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
     <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>
