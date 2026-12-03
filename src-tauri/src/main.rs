@@ -138,6 +138,24 @@ fn delete_page(id: String, state: tauri::State<'_, AppState>) -> Result<(), Stri
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
+fn list_trash(state: tauri::State<'_, AppState>) -> Result<Vec<Page>, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .list_trash()
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn restore_page(id: String, state: tauri::State<'_, AppState>) -> Result<(), String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .restore_page(&id)
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
 fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<Page>, String> {
     state
         .0
@@ -183,6 +201,8 @@ fn main() {
             update_page,
             set_page_favorite,
             delete_page,
+            list_trash,
+            restore_page,
             search_pages,
             ai::ai_key_available,
             ai::ai_key_saved,

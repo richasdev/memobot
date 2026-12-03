@@ -109,6 +109,13 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .dialog h2{margin:0 0 6px;font-size:16px;font-weight:600}
 .dialog p{margin:0;color:var(--soft);font-size:14px;line-height:1.5}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.trash-dialog{display:flex;flex-direction:column;gap:12px;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 64px);overflow:hidden}
+.trash-dialog>header{display:flex;align-items:center;justify-content:space-between}
+.trash-dialog>header h2{margin:0}
+.trash-list{display:flex;flex-direction:column;gap:4px;overflow:auto;overscroll-behavior:contain}
+.trash-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:42px;padding:4px 0;border-bottom:1px solid var(--line)}
+.trash-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trash-row button{flex:none}
 .secondary,.danger{height:32px;padding:0 12px;border-radius:5px;font-size:14px;font-weight:500}
 .secondary{border:1px solid var(--line);background:transparent;color:var(--text)}
 .secondary:hover{background:var(--hover)}

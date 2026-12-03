@@ -29,6 +29,7 @@ pub struct Page {
     pub content: String,
     pub updated_at: String,
     pub favorite: bool,
+    pub deleted_at: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -377,12 +378,29 @@ impl Store {
             }
             tx.commit()?;
         }
+        let has_trash = |conn: &Connection| {
+            conn.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=6)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if has_trash(&conn)? {
+            let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            if has_trash(&tx)? {
+                tx.execute_batch(
+                    "ALTER TABLE pages ADD COLUMN deleted_at TEXT;
+                    INSERT INTO schema_migrations(version) VALUES (6);",
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
     pub fn list_pages(&self) -> Result<Vec<Page>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id,parent_id,title,content,updated_at,favorite FROM pages ORDER BY title COLLATE NOCASE",
+            "SELECT id,parent_id,title,content,updated_at,favorite,deleted_at FROM pages WHERE deleted_at IS NULL ORDER BY title COLLATE NOCASE",
         )?;
         let rows = stmt.query_map([], row_page)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
@@ -391,7 +409,7 @@ impl Store {
     pub fn get_page(&self, id: &str) -> Result<Page> {
         self.conn
             .query_row(
-                "SELECT id,parent_id,title,content,updated_at,favorite FROM pages WHERE id=?1",
+                "SELECT id,parent_id,title,content,updated_at,favorite,deleted_at FROM pages WHERE id=?1 AND deleted_at IS NULL",
                 [id],
                 row_page,
             )
@@ -407,7 +425,7 @@ impl Store {
         let id = uuid::Uuid::new_v4().to_string();
         let page = tx.query_row(
             "INSERT INTO pages(id,parent_id,title,content) VALUES (?1,?2,?3,?4)
-             RETURNING id,parent_id,title,content,updated_at,favorite",
+             RETURNING id,parent_id,title,content,updated_at,favorite,deleted_at",
             params![id, parent_id, title, content],
             row_page,
         )?;
@@ -468,7 +486,7 @@ impl Store {
         let page = self.conn.query_row(
             "UPDATE pages SET parent_id=?2,title=?3,content=?4,
                  updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1
-             RETURNING id,parent_id,title,content,updated_at,favorite",
+             RETURNING id,parent_id,title,content,updated_at,favorite,deleted_at",
             params![old.id, next_parent, new_title, new_content],
             row_page,
         )?;
@@ -496,8 +514,49 @@ impl Store {
     pub fn delete_page(&self, id: &str) -> Result<()> {
         let tx = self.write_transaction()?;
         self.require_page(id)?;
-        tx.execute("WITH RECURSIVE descendants(id) AS (SELECT id FROM pages WHERE id=?1 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id) DELETE FROM pages_fts WHERE page_id IN (SELECT id FROM descendants)", [id])?;
-        tx.execute("DELETE FROM pages WHERE id=?1", [id])?;
+        tx.execute(
+            "WITH RECURSIVE descendants(id) AS (
+                SELECT id FROM pages WHERE id=?1
+                UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id
+             ) UPDATE pages SET deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE id IN (SELECT id FROM descendants)",
+            [id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn list_trash(&self) -> Result<Vec<Page>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id,p.parent_id,p.title,p.content,p.updated_at,p.favorite,p.deleted_at
+             FROM pages p WHERE p.deleted_at IS NOT NULL
+             AND NOT EXISTS (SELECT 1 FROM pages parent WHERE parent.id=p.parent_id AND parent.deleted_at IS NOT NULL)
+             ORDER BY p.deleted_at DESC,p.title COLLATE NOCASE",
+        )?;
+        let rows = stmt.query_map([], row_page)?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn restore_page(&self, id: &str) -> Result<()> {
+        let tx = self.write_transaction()?;
+        let deleted: bool = self.conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM pages p WHERE p.id=?1 AND p.deleted_at IS NOT NULL
+                AND NOT EXISTS(SELECT 1 FROM pages parent WHERE parent.id=p.parent_id AND parent.deleted_at IS NOT NULL)
+             )",
+            [id],
+            |row| row.get(0),
+        )?;
+        if !deleted {
+            return Err(CoreError::NotFound);
+        }
+        tx.execute(
+            "WITH RECURSIVE descendants(id) AS (
+                SELECT id FROM pages WHERE id=?1 AND deleted_at IS NOT NULL
+                UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id WHERE p.deleted_at IS NOT NULL
+             ) UPDATE pages SET deleted_at=NULL WHERE id IN (SELECT id FROM descendants)",
+            [id],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -590,7 +649,7 @@ impl Store {
             .map(|t| format!("\"{}\"*", t.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let mut stmt = self.conn.prepare("SELECT p.id,p.parent_id,p.title,p.content,p.updated_at,p.favorite FROM pages p JOIN pages_fts f ON f.page_id=p.id WHERE pages_fts MATCH ?1 ORDER BY bm25(pages_fts),p.updated_at DESC LIMIT 100")?;
+        let mut stmt = self.conn.prepare("SELECT p.id,p.parent_id,p.title,p.content,p.updated_at,p.favorite,p.deleted_at FROM pages p JOIN pages_fts f ON f.page_id=p.id WHERE p.deleted_at IS NULL AND pages_fts MATCH ?1 ORDER BY bm25(pages_fts),p.updated_at DESC LIMIT 100")?;
         let rows = stmt.query_map([escaped], row_page)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
@@ -621,7 +680,11 @@ impl Store {
 
     fn require_page(&self, id: &str) -> Result<()> {
         self.conn
-            .query_row("SELECT 1 FROM pages WHERE id=?1", [id], |_| Ok(()))
+            .query_row(
+                "SELECT 1 FROM pages WHERE id=?1 AND deleted_at IS NULL",
+                [id],
+                |_| Ok(()),
+            )
             .optional()?
             .ok_or(CoreError::NotFound)
     }
@@ -717,6 +780,7 @@ fn row_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
         content: row.get(3)?,
         updated_at: row.get(4)?,
         favorite: row.get(5)?,
+        deleted_at: row.get(6)?,
     })
 }
 
