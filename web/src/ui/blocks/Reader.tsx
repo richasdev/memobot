@@ -1,12 +1,13 @@
 import { createEffect, createMemo, on } from "solid-js";
 import { hydrateMath, renderMarkdown } from "./markdown";
+import { hydrateAssets } from "../editor/assets";
 
 /** Visualização da página: Markdown formatado com tabelas, gráficos, contas e fórmulas.
  *  Clicar numa caixa de tarefa marca/desmarca no texto; clique duplo volta para edição. */
 export function Reader(props: { content: string; onChange: (next: string) => void; onEdit: () => void }) {
   let root!: HTMLDivElement;
   const html = createMemo(() => renderMarkdown(props.content));
-  createEffect(on(html, () => { void hydrateMath(root); }));
+  createEffect(on(html, () => { void hydrateMath(root); hydrateAssets(root); }));
 
   const onClick = (event: MouseEvent) => {
     const box = (event.target as HTMLElement).closest<HTMLInputElement>("input[type=checkbox][data-line]"); if (!box) return;

@@ -6,13 +6,25 @@ import { parseChart, renderChart } from "./chart";
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const attr = esc;
 
+/** Cores no estilo Notion: [texto]{azul} pinta o texto, [texto]{fundo-azul} marca o fundo, ==texto== é marca-texto. */
+export const colors = ["cinza", "marrom", "laranja", "amarelo", "verde", "azul", "roxo", "rosa", "vermelho"] as const;
+const colorRe = new RegExp(`\\[([^\\]\\n]+)\\]\\{(fundo-)?(${colors.join("|")})\\}`, "g");
+const imageRe = /!\[([^\]]*)\]\(((?:https?:\/\/|data:image\/(?:png|jpe?g|gif|webp);base64,|memo:)[^)\s]+)\)/g;
+const fileRe = /\[([^\]]+)\]\((memo:[a-z0-9]+|data:(?!text\/html|image\/svg)[\w.+-]+\/[\w.+-]+;base64,[A-Za-z0-9+/=]+)\)/g;
+/** memo:<id> aponta para um arquivo guardado no app; o Reader liga o endereço real depois. */
+const assetAttr = (url: string, attrName: "src" | "href") => (url.startsWith("memo:") ? `data-asset="${attr(url.slice(5))}"${attrName === "href" ? ' href="#"' : ""}` : `${attrName}="${attr(url)}"`);
+
 export function inline(src: string): string {
   const stash: string[] = []; const keep = (html: string) => `\u0000${stash.push(html) - 1}\u0000`;
   let s = src
     .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`))
     .replace(/(?<![\\$])\$([^\s$](?:[^$]*?[^\s$])?)\$(?![\p{L}\p{N}$])/gu, (_, tex) => keep(`<span class="math" data-tex="${attr(tex)}">${esc(tex)}</span>`))
+    .replace(imageRe, (_, alt, url) => keep(`<img class="inline-img" ${assetAttr(url, "src")} alt="${attr(alt)}" loading="lazy"/>`))
+    .replace(fileRe, (_, label, url) => keep(`<a class="file-chip" ${assetAttr(url, "href")} download="${attr(label)}">${esc(label)}</a>`))
     .replace(/\[([^\]]+)\]\(((?:https?:|mailto:)[^)\s]+)\)/g, (_, label, url) => keep(`<a href="${attr(url)}" target="_blank" rel="noreferrer">${esc(label)}</a>`));
   s = esc(s)
+    .replace(colorRe, (_, text, bg, color) => `<span class="${bg ? "bg" : "c"}-${color}">${text}</span>`)
+    .replace(/==([^=\n]+?)==/g, "<mark>$1</mark>")
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*?)\*/g, "$1<em>$2</em>")
     .replace(/~~(.+?)~~/g, "<s>$1</s>");
@@ -77,6 +89,16 @@ export function renderMarkdown(src: string): string {
   const isTableSep = (l?: string) => !!l && /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/.test(l);
   while (i < lines.length) {
     const line = lines[i];
+    if (line.startsWith(":::toggle")) {
+      const title = line.slice(":::toggle".length).trim(); const body: string[] = []; i++;
+      while (i < lines.length && lines[i].trim() !== ":::") body.push(lines[i++]); i++;
+      out.push(`<details class="reader-toggle"><summary>${inline(title || "Detalhes")}</summary><div>${renderMarkdown(body.join("\n"))}</div></details>`); continue;
+    }
+    if (line.trim() === ":::callout") {
+      const body: string[] = []; i++;
+      while (i < lines.length && lines[i].trim() !== ":::") body.push(lines[i++]); i++;
+      out.push(`<aside class="reader-callout">${renderMarkdown(body.join("\n"))}</aside>`); continue;
+    }
     const fence = /^```\s*([\wÀ-ſ-]*)\s*$/.exec(line);
     if (fence) { const body: string[] = []; i++; while (i < lines.length && !/^```\s*$/.test(lines[i])) body.push(lines[i++]); i++; out.push(renderFence(fence[1], body.join("\n"))); continue; }
     if (/^\$\$\s*$/.test(line)) { const body: string[] = []; i++; while (i < lines.length && !/^\$\$\s*$/.test(lines[i])) body.push(lines[i++]); i++; out.push(renderFence("math", body.join("\n"))); continue; }

@@ -1,6 +1,10 @@
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{path::Path, time::Duration};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    path::Path,
+    time::Duration,
+};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -74,10 +78,13 @@ pub enum Block {
     Paragraph(String),
     Heading { level: u8, text: String },
     Task { checked: bool, text: String },
+    Toggle { title: String, content: String },
+    Callout(String),
     BulletedList(String),
     NumberedList { number: u64, text: String },
     Quote(String),
     Code { language: String, content: String },
+    Image { alt: String, source: String },
     Divider,
 }
 
@@ -96,7 +103,43 @@ pub fn markdown_to_blocks(markdown: &str) -> Vec<Block> {
             flush(&mut blocks, &mut paragraph);
             continue;
         }
-        if let Some(language) = trimmed.strip_prefix("```") {
+        if let Some(title) = trimmed.strip_prefix(":::toggle") {
+            flush(&mut blocks, &mut paragraph);
+            let mut content = Vec::new();
+            for content_line in lines.by_ref() {
+                if content_line.trim() == ":::" {
+                    break;
+                }
+                content.push(content_line);
+            }
+            blocks.push(Block::Toggle {
+                title: title.trim().to_string(),
+                content: content.join("\n"),
+            });
+        } else if trimmed == ":::callout" {
+            flush(&mut blocks, &mut paragraph);
+            let mut content = Vec::new();
+            for content_line in lines.by_ref() {
+                if content_line.trim() == ":::" {
+                    break;
+                }
+                content.push(content_line);
+            }
+            blocks.push(Block::Callout(content.join("\n")));
+        } else if let Some(image) = trimmed.strip_prefix("![") {
+            if let Some((alt, source)) = image
+                .split_once("](")
+                .and_then(|(alt, source)| source.strip_suffix(')').map(|source| (alt, source)))
+            {
+                flush(&mut blocks, &mut paragraph);
+                blocks.push(Block::Image {
+                    alt: alt.to_string(),
+                    source: source.to_string(),
+                });
+            } else {
+                paragraph.push(line.to_string());
+            }
+        } else if let Some(language) = trimmed.strip_prefix("```") {
             flush(&mut blocks, &mut paragraph);
             let mut content = Vec::new();
             for code_line in lines.by_ref() {
@@ -191,10 +234,13 @@ pub fn blocks_to_markdown(blocks: &[Block]) -> String {
             Block::Task { checked, text } => {
                 format!("- [{}] {text}", if *checked { "x" } else { " " })
             }
+            Block::Toggle { title, content } => format!(":::toggle {title}\n{content}\n:::"),
+            Block::Callout(content) => format!(":::callout\n{content}\n:::"),
             Block::BulletedList(text) => format!("- {text}"),
             Block::NumberedList { number, text } => format!("{number}. {text}"),
             Block::Quote(text) => format!("> {text}"),
             Block::Code { language, content } => format!("```{language}\n{content}\n```"),
+            Block::Image { alt, source } => format!("![{alt}]({source})"),
             Block::Divider => "---".to_string(),
         });
     }
@@ -459,51 +505,34 @@ impl Store {
         blocks: &[Block],
     ) -> Result<()> {
         let mut ids = vec![None; blocks.len()];
-        let mut used = vec![false; existing.len()];
-
-        // LCS on exact block values retains IDs across insertions and deletions.
-        let mut lcs = vec![vec![0usize; blocks.len() + 1]; existing.len() + 1];
-        for i in (0..existing.len()).rev() {
-            for j in (0..blocks.len()).rev() {
-                lcs[i][j] = if existing[i].block == blocks[j] {
-                    lcs[i + 1][j + 1] + 1
-                } else {
-                    lcs[i + 1][j].max(lcs[i][j + 1])
-                };
-            }
+        let mut old_by_content: HashMap<String, VecDeque<&StoredBlock>> = HashMap::new();
+        for old in existing {
+            let key = serde_json::to_string(&old.block).expect("serialize block");
+            old_by_content.entry(key).or_default().push_back(old);
         }
-        let (mut i, mut j) = (0, 0);
-        while i < existing.len() && j < blocks.len() {
-            if existing[i].block == blocks[j] {
-                ids[j] = Some(existing[i].id.clone());
-                used[i] = true;
-                i += 1;
-                j += 1;
-            } else if lcs[i + 1][j] >= lcs[i][j + 1] {
-                i += 1;
-            } else {
-                j += 1;
+        let mut matched_ids = HashSet::new();
+        for (index, block) in blocks.iter().enumerate() {
+            let key = serde_json::to_string(block).expect("serialize block");
+            if let Some(old) = old_by_content.get_mut(&key).and_then(VecDeque::pop_front) {
+                ids[index] = Some(old.id.clone());
+                matched_ids.insert(old.id.clone());
             }
         }
 
         // If only the contents/types changed and the block count is unchanged,
         // retain identities by position (including type conversion).
-        let unmatched_old = used.iter().filter(|value| !**value).count();
-        let unmatched_new = ids.iter().filter(|value| value.is_none()).count();
-        if unmatched_old == unmatched_new {
-            let mut old_index = 0;
-            for slot in &mut ids {
-                if slot.is_some() {
-                    continue;
-                }
-                while old_index < existing.len() && used[old_index] {
-                    old_index += 1;
-                }
-                if old_index < existing.len() {
-                    *slot = Some(existing[old_index].id.clone());
-                    used[old_index] = true;
-                    old_index += 1;
-                }
+        let remaining_old: Vec<_> = existing
+            .iter()
+            .filter(|block| !matched_ids.contains(&block.id))
+            .collect();
+        let remaining_new: Vec<_> = ids
+            .iter()
+            .enumerate()
+            .filter_map(|(index, id)| id.is_none().then_some(index))
+            .collect();
+        if remaining_old.len() == remaining_new.len() {
+            for (old, index) in remaining_old.iter().zip(remaining_new) {
+                ids[index] = Some(old.id.clone());
             }
         }
 
@@ -665,10 +694,13 @@ fn block_kind(block: &Block) -> &'static str {
         Block::Paragraph(_) => "paragraph",
         Block::Heading { .. } => "heading",
         Block::Task { .. } => "task",
+        Block::Toggle { .. } => "toggle",
+        Block::Callout(_) => "callout",
         Block::BulletedList(_) => "bulleted_list",
         Block::NumberedList { .. } => "numbered_list",
         Block::Quote(_) => "quote",
         Block::Code { .. } => "code",
+        Block::Image { .. } => "image",
         Block::Divider => "divider",
     }
 }

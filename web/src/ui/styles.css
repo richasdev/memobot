@@ -392,3 +392,56 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .set-reset:disabled{opacity:.4;cursor:default}
 .settings button:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 @media (max-width:620px){.settings{flex-direction:column}.set-nav{width:auto;flex-direction:row;padding:8px;border-right:0;border-bottom:1px solid var(--line)}.set-nav-title{display:none}.set-body{padding:0 18px}.set-row{flex-wrap:wrap}}
+
+/* Menu "/" no estilo Notion: ícone, nome numa linha, grupos e rolagem que acompanha as setas */
+.slash-menu{width:300px;max-height:min(360px,60vh);padding:4px;overflow-y:auto;overscroll-behavior:contain;scroll-padding:28px 0 4px;border:1px solid var(--line)}
+.slash-menu strong{padding:6px 8px 4px}
+.slash-group{position:sticky;top:-4px;z-index:1;margin:0 -4px;padding:8px 12px 4px;background:var(--bg);color:var(--muted);font-size:11.5px;font-weight:500;letter-spacing:.01em}
+.slash-group:not(:first-child){margin-top:4px;border-top:1px solid var(--line)}
+.slash-menu button{justify-content:flex-start;gap:10px;height:auto;min-height:34px;padding:4px 8px;cursor:pointer;text-align:left}
+.slash-menu button.selected,.slash-menu button.selected:hover{background:var(--hover)}
+.slash-menu button:hover{background:transparent}
+.slash-icon{flex:none;display:grid;place-items:center;width:26px;height:26px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--soft);font:600 12px/1 var(--font)}
+.slash-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slash-menu kbd{flex:none;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:11.5px var(--mono);color:var(--muted)}
+
+
+/* Menu do botão direito no editor */
+.ctx{position:fixed;z-index:40;font-size:14px;color:var(--text)}
+.ctx-main,.ctx-sub{width:240px;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:var(--shadow)}
+.ctx-sub{position:absolute;left:calc(100% + 4px);width:220px;max-height:min(420px,70vh);overflow-y:auto;overscroll-behavior:contain}
+.ctx-sub.left{left:auto;right:calc(100% + 4px)}
+.ctx-item{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border:0;border-radius:4px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ctx-item:hover,.ctx-item:focus-visible,.ctx-item.open{background:var(--hover);outline:0}
+.ctx-item:disabled{opacity:.4;cursor:default;background:none}
+.ctx-item.danger:hover,.ctx-item.danger:focus-visible{color:#c4332b}
+.ctx-icon{flex:none;display:grid;place-items:center;width:20px;color:var(--soft);font-size:13px}
+.ctx-label{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctx-item kbd{font:11.5px var(--font);color:var(--muted)}
+.ctx-go{color:var(--muted)}
+.ctx-sep{height:1px;margin:4px 6px;background:var(--line)}
+.ctx-caption{padding:8px 8px 4px;color:var(--muted);font-size:11.5px;font-weight:500}
+.ctx-row{display:flex;gap:2px;padding:2px}
+.ctx-fmt{flex:1;height:30px;border:0;border-radius:4px;background:none;color:var(--text);font:600 14px var(--font);cursor:pointer}
+.ctx-fmt:hover,.ctx-fmt:focus-visible{background:var(--hover);outline:0}
+.ctx-fmt code{font:600 12px var(--mono)}
+.ctx-mark{padding:0 3px;border-radius:3px;background:var(--hl-amarelo)}
+.ctx-a{display:grid;place-items:center;width:20px;height:20px;border:1px solid var(--line);border-radius:4px;font-weight:600;font-size:12px}
+.ctx-bg{border-color:transparent}
+.toast{position:fixed;left:50%;bottom:24px;z-index:50;max-width:min(520px,90vw);padding:10px 14px;border-radius:8px;background:var(--invert);color:var(--on-invert);font-size:13px;box-shadow:var(--shadow);transform:translateX(-50%)}
+
+/* Cores de texto e fundo (paleta do Notion, com versão escura) */
+:root{--c-cinza:#787774;--c-marrom:#9f6b53;--c-laranja:#d9730d;--c-amarelo:#cb912f;--c-verde:#448361;--c-azul:#337ea9;--c-roxo:#9065b0;--c-rosa:#c14c8a;--c-vermelho:#d44c47;
+  --hl-cinza:#f1f1ef;--hl-marrom:#f4eeee;--hl-laranja:#fbecdd;--hl-amarelo:#fbf3db;--hl-verde:#edf3ec;--hl-azul:#e7f3f8;--hl-roxo:#f6f3f9;--hl-rosa:#faf1f5;--hl-vermelho:#fdebec}
+:root[data-theme="dark"]{--c-cinza:#9b9b9b;--c-marrom:#ba856f;--c-laranja:#c77d48;--c-amarelo:#ca9849;--c-verde:#529e72;--c-azul:#5e87c9;--c-roxo:#9d68d3;--c-rosa:#d15796;--c-vermelho:#df5452;
+  --hl-cinza:#2f2f2f;--hl-marrom:#4a3228;--hl-laranja:#5c3b23;--hl-amarelo:#564328;--hl-verde:#243d30;--hl-azul:#143a4e;--hl-roxo:#3c2d49;--hl-rosa:#4e2c3c;--hl-vermelho:#522e2a}
+.c-cinza{color:var(--c-cinza)}.c-marrom{color:var(--c-marrom)}.c-laranja{color:var(--c-laranja)}.c-amarelo{color:var(--c-amarelo)}.c-verde{color:var(--c-verde)}.c-azul{color:var(--c-azul)}.c-roxo{color:var(--c-roxo)}.c-rosa{color:var(--c-rosa)}.c-vermelho{color:var(--c-vermelho)}
+.bg-cinza{background:var(--hl-cinza)}.bg-marrom{background:var(--hl-marrom)}.bg-laranja{background:var(--hl-laranja)}.bg-amarelo{background:var(--hl-amarelo)}.bg-verde{background:var(--hl-verde)}.bg-azul{background:var(--hl-azul)}.bg-roxo{background:var(--hl-roxo)}.bg-rosa{background:var(--hl-rosa)}.bg-vermelho{background:var(--hl-vermelho)}
+.reader [class^="bg-"]{padding:0 2px;border-radius:3px}
+.reader mark{padding:0 2px;border-radius:3px;background:var(--hl-amarelo);color:inherit}
+.reader .inline-img{display:block;max-width:100%;max-height:70vh;margin:6px 0;border-radius:6px}
+.reader .file-chip{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border:1px solid var(--line);border-radius:5px;text-decoration:none;font-size:.92em}
+.reader .file-chip::before{content:"";width:12px;height:12px;background:currentColor;opacity:.6;-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M10.5 4.5 5.2 9.8a1.6 1.6 0 0 0 2.3 2.3l5.6-5.6a3 3 0 0 0-4.2-4.2L3.3 7.9a4.3 4.3 0 0 0 6.1 6.1l4.1-4.1'/%3E%3C/svg%3E") center/contain no-repeat}
+.reader .file-chip:hover{background:var(--hover)}
+.reader img.asset-missing{min-width:220px;min-height:60px;border:1px dashed var(--line);background:var(--side)}
+.reader .file-chip.asset-missing{opacity:.5;pointer-events:none;text-decoration:line-through}

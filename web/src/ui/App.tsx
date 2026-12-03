@@ -10,6 +10,8 @@ import { pruneCovers } from "./cover/store";
 import { Reader } from "./blocks/Reader";
 import { resolvedTheme, settings, updateSettings } from "./settings/store";
 import { SettingsDialog } from "./settings/SettingsDialog";
+import { EditorContextMenu, fileToMarkdown } from "./editor/ContextMenu";
+import { BlockEditor } from "./BlockEditor";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -42,6 +44,15 @@ const blocks: [string, string][] = [["Texto", ""], ["Título 1", "# "], ["Títul
   ["Gráfico de rosca", "```grafico\ntipo: rosca\ntitulo: ‸\nA: 50\nB: 30\nC: 20\n```\n"],
   ["Contas", "```calc\n‸valor = 100\ntaxa = 10%\nvalor * (1 + taxa)\n```\n"],
   ["Fórmula", "$$\n‸\\frac{a}{b}\n$$\n"]];
+/** Ícone curto, atalho em Markdown e grupo de cada bloco do menu "/". */
+const blockMeta = (label: string, value: string): { icon: string; hint: string; group: string } => {
+  if (label.startsWith("Tabela")) return { icon: "▦", hint: "", group: "Tabelas" };
+  if (label.startsWith("Gráfico")) return { icon: label.includes("pizza") || label.includes("rosca") ? "◔" : label.includes("linhas") || label.includes("área") ? "⟋" : "▥", hint: "", group: "Gráficos" };
+  if (label === "Contas") return { icon: "=", hint: "", group: "Matemática" };
+  if (label === "Fórmula") return { icon: "∑", hint: "$$", group: "Matemática" };
+  const icons: Record<string, string> = { Texto: "Aa", "Título 1": "H1", "Título 2": "H2", "Título 3": "H3", Tarefa: "☐", Lista: "•", "Lista numerada": "1.", Citação: "“", Código: "</>", Divisor: "—" };
+  return { icon: icons[label] ?? "·", hint: value.split("\n")[0].trim(), group: "Básicos" };
+};
 const normalize = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const caretTop = (area: HTMLTextAreaElement, position: number) => {
   const mirror = document.createElement("div"); const style = getComputedStyle(area);
@@ -80,13 +91,32 @@ export default function App() {
     }
   };
   const [mode, setMode] = createSignal<"edit" | "read">(localStorage.getItem("memobot.mode") === "read" ? "read" : "edit");
-  const toggleMode = () => { const next = mode() === "edit" ? "read" : "edit"; setMode(next); localStorage.setItem("memobot.mode", next); setSlash(null); if (next === "edit") setTimeout(() => editorRef?.focus(), 0); };
+  const [editorStyle, setEditorStyle] = createSignal<"blocks" | "markdown">(localStorage.getItem("memobot.editorStyle") === "markdown" ? "markdown" : "blocks");
+  const toggleMode = () => { const next = mode() === "edit" ? "read" : "edit"; setMode(next); localStorage.setItem("memobot.mode", next); setSlash(null); if (next === "edit") setTimeout(() => (editorStyle() === "blocks" ? document.querySelector<HTMLElement>(".block-editor textarea") : editorRef)?.focus(), 0); };
+  const toggleEditorStyle = () => { const next = editorStyle() === "blocks" ? "markdown" : "blocks"; setEditorStyle(next); localStorage.setItem("memobot.editorStyle", next); setSlash(null); setTimeout(() => (next === "blocks" ? document.querySelector<HTMLElement>(".block-editor textarea") : editorRef)?.focus(), 0); };
   const [slash, setSlash] = createSignal<SlashState | null>(null);
   const slashQuery = () => { const st = slash(); if (!st || !editorRef) return ""; return content().slice(st.start + 1, editorRef.selectionEnd); };
   const slashItems = createMemo(() => { const q = normalize(slashQuery().trim()); return q ? blocks.filter(([label]) => normalize(label).split(/\s+/).some((word) => word.startsWith(q)) || normalize(label).startsWith(q)) : blocks; });
   const [caretTick, setCaretTick] = createSignal(0);
   const [deleteId, setDeleteId] = createSignal<string | null>(null);
   let editorRef!: HTMLTextAreaElement;
+  const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; editor: HTMLTextAreaElement; onChange: (value: string) => void } | null>(null);
+  const showEditorMenu = (event: MouseEvent, editor: HTMLTextAreaElement, onChange: (value: string) => void = (value) => { setContent(value); scheduleSave(); }) => {
+    event.preventDefault(); setSlash(null); setCtxMenu({ x: event.clientX, y: event.clientY, editor, onChange });
+  };
+  const [toast, setToast] = createSignal("");
+  let toastTimer: number | undefined;
+  const notify = (text: string) => { setToast(text); clearTimeout(toastTimer); toastTimer = window.setTimeout(() => setToast(""), 4000); };
+  /** Imagens e arquivos colados ou soltos no editor entram como Markdown na posição do cursor. */
+  const insertFiles = async (files: File[]) => {
+    if (!editorRef || !files.length) return;
+    const at = editorRef.selectionStart; const parts: string[] = [];
+    for (const f of files) { try { parts.push(await fileToMarkdown(f)); } catch (e) { notify(e instanceof Error ? e.message : "Não foi possível enviar o arquivo."); } }
+    if (!parts.length) return;
+    const v = content(); const before = v.slice(0, at); const md = (before && !before.endsWith("\n") ? "\n" : "") + parts.join("\n") + "\n";
+    setContent(before + md + v.slice(editorRef.selectionEnd)); scheduleSave();
+    setTimeout(() => { editorRef.focus(); editorRef.setSelectionRange(at + md.length, at + md.length); }, 0);
+  };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave: Promise<void> | undefined;
   let notesDataVersion: number | undefined;
@@ -155,7 +185,7 @@ export default function App() {
     if (st) {
       const items = slashItems();
       if (event.key === "Escape") { event.preventDefault(); setSlash(null); return; }
-      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (items.length) setSlash({ ...st, index: (st.index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length }); return; }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); if (items.length) { setSlash({ ...st, index: (st.index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length }); revealSlash(); } return; }
       if (event.key === "Enter" || event.key === "Tab") { if (items.length) { event.preventDefault(); applySlash(items[Math.min(st.index, items.length - 1)][1]); return; } setSlash(null); }
     }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
@@ -172,7 +202,7 @@ export default function App() {
     const lineBefore = value.slice(lineStart, cursor);
     const line = value.slice(lineStart, lineEnd);
     const replaceLine = (text: string, offset = text.length) => { const next = value.slice(0, lineStart) + text + value.slice(lineEnd); setContent(next); scheduleSave(); requestAnimationFrame(() => { editor.focus(); editor.setSelectionRange(lineStart + offset, lineStart + offset); }); };
-    if (event.key === "/" && line.trim() === "" && cursor === editor.selectionEnd) { setSlash({ start: cursor, index: 0, top: caretTop(editor, cursor) }); return; }
+    if (event.key === "/" && line.trim() === "" && cursor === editor.selectionEnd) { setSlash({ start: cursor, index: 0, top: caretTop(editor, cursor) }); setTimeout(() => document.querySelector(".slash-menu")?.scrollIntoView({ block: "nearest" }), 0); return; }
     if ((event.key === "Enter" || event.key === "Backspace") && (event.metaKey || event.ctrlKey || event.altKey)) return;
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && value.slice(0, cursor).split("```").length % 2 === 0) { event.preventDefault(); setContent(value.slice(0, cursor) + "\n```" + value.slice(cursor)); scheduleSave(); return; }
     if (event.key === "Enter" && cursor === lineEnd) {
@@ -208,6 +238,7 @@ export default function App() {
     const caret = st.start + (marker >= 0 ? marker : text.startsWith("```") ? 4 : text.length);
     setTimeout(() => { editorRef?.focus(); editorRef?.setSelectionRange(caret, caret); }, 0);
   };
+  const revealSlash = () => setTimeout(() => document.querySelector(".slash-menu button.selected")?.scrollIntoView({ block: "nearest" }), 0);
   const syncSlash = () => { const st = slash(); if (!st || !editorRef) return; const value = content(); const pos = editorRef.selectionEnd; const typed = value.slice(st.start + 1, pos); if (value[st.start] !== "/" || pos <= st.start || /[\s]/.test(typed) || typed.length > 20) setSlash(null); else { if (st.index >= slashItems().length) setSlash({ ...st, index: 0 }); setCaretTick((n) => n + 1); } };
   createEffect(() => { content(); active(); settings(); requestAnimationFrame(() => { if (!editorRef) return; editorRef.style.height = "auto"; editorRef.style.height = `${editorRef.scrollHeight}px`; }); });
   const retrySave = () => { if (timer) { clearTimeout(timer); timer = undefined; } void save(); };
@@ -273,13 +304,15 @@ export default function App() {
   const saving = () => status() !== "Salvo";
   return <main class={`shell ${isDesktop ? "desktop" : ""} ${fullscreen() ? "fullscreen" : ""} ${!sidebar() ? "sidebar-hidden" : ""}`}>
     <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div></aside></Show>
-    <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"} fallback={<span class="save-status" aria-live="polite">{saving() ? status() : ""}</span>}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
+    <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"} fallback={<span class="save-status" aria-live="polite">{saving() ? status() : ""}</span>}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active() && mode() === "edit"}><button class="mode-toggle" title="Alternar modo de edição" aria-pressed={editorStyle() === "blocks"} onClick={toggleEditorStyle}>{editorStyle() === "blocks" ? "Markdown" : "Blocos"}</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
       <Show when={active()} fallback={<div class="empty"><div class="empty-inner"><Mascot size={88} lines class="empty-mascot"/><button class="ghost strong" onClick={() => void create()}>＋ Nova página <kbd>⌘N</kbd></button></div></div>}>
-        <PageCover pageId={active()!.id}/><article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><strong>{slashQuery() ? `Blocos · ${slashQuery()}` : "Blocos"}</strong><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => <button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseEnter={() => setSlash({ ...st(), index: i() })} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span>{label}</span><kbd>{value.split("\n")[0].trim() || "↵"}</kbd></button>}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}><textarea ref={editorRef} class="content-input" value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/></Show></article>
+        <PageCover pageId={active()!.id}/><article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={mode() === "edit" && editorStyle() === "markdown" && slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><Show when={slashQuery()}><strong>Blocos · {slashQuery()}</strong></Show><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => { const meta = blockMeta(label, value); const prev = () => (i() > 0 ? blockMeta(...slashItems()[i() - 1]).group : ""); return <><Show when={!slashQuery() && prev() !== meta.group}><div class="slash-group">{meta.group}</div></Show><button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseMove={() => { if (st().index !== i()) setSlash({ ...st(), index: i() }); }} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span class="slash-icon" aria-hidden="true">{meta.icon}</span><span class="slash-label">{label}</span><Show when={meta.hint}><kbd>{meta.hint}</kbd></Show></button></>; }}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}>{editorStyle() === "blocks" ? <BlockEditor value={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onContextMenu={showEditorMenu} onError={notify}/> : <textarea ref={editorRef} class="content-input" onContextMenu={(e) => showEditorMenu(e, e.currentTarget)} onPaste={(e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { const files = [...(e.dataTransfer?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/>}</Show></article>
       </Show>
     </section>
     <Show when={deleteId()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDeleteId(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Excluir página?</h2><p>Subpáginas também serão excluídas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setDeleteId(null)}>Cancelar</button><button class="danger" onClick={() => void remove()}>Excluir</button></div></section></div></Show>
     <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
+    <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
+    <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>
     <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)}/></Show>
   </main>;
 }
