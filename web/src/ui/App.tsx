@@ -15,7 +15,7 @@ import { BlockEditor } from "./BlockEditor";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-const localRead = (): Page[] => JSON.parse(localStorage.getItem(browserKey) || "[]");
+const localRead = (): Page[] => (JSON.parse(localStorage.getItem(browserKey) || "[]") as Page[]).map((page) => ({ ...page, favorite: Boolean(page.favorite) }));
 const call = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
   if (isDesktop) return invoke<T>(command, args);
   const pages = localRead();

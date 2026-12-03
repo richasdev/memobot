@@ -1,8 +1,8 @@
 # Memobot
 
-Memobot is a local-first notes app for macOS, built with Tauri 2, SolidJS and SQLite. The desktop app and the standalone MCP server share the same Rust core and database. Notes stay on the Mac; the app makes no network requests.
+Memobot is a local-first notes app for macOS, built with Tauri 2, SolidJS and SQLite. The desktop app and the standalone MCP server share the same Rust core and database. Notes stay on the Mac. Notes, search and editing work offline; AI providers that use a remote API require internet. Local models can run through Ollama or LM Studio on your computer.
 
-> Current status: early notes MVP. Nested pages, local Markdown editing, search, autosave, SQLite persistence, and the notes MCP tools are in place. Rich block editing, module preferences, external-edit notifications, and the optional modules are still in progress.
+> Current status: early notes MVP. Nested pages, the block editor, local search, autosave, SQLite persistence, and the notes MCP tools are in place. Databases and multi-device sync are not included.
 
 ## Requirements
 
@@ -89,4 +89,4 @@ npm run build
 
 ## Privacy
 
-The app has no account, network server, analytics, or telemetry. The browser-only preview stores data in that browser's localStorage; the native app stores it in its local SQLite database.
+The app has no account, network server, analytics, or telemetry. The browser-only preview stores data in that browser's localStorage; the native app stores it in its local SQLite database. Remote AI providers receive the message and, only when enabled, the current page context. Local providers use the configured local endpoint.

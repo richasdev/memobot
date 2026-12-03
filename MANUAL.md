@@ -17,6 +17,7 @@ Para abrir apenas a interface no navegador, use `npm run dev`. Essa prévia salv
 - **Criar subpágina:** clique no `＋` ao lado da página que será a página-pai.
 - **Pesquisar:** clique em **Buscar** ou use `⌘K` (`Ctrl+K`). A busca considera títulos e conteúdo.
 - **Navegar:** selecione uma página na barra lateral; use a seta para recolher ou expandir suas subpáginas.
+- **Favoritar:** passe o cursor sobre uma página e clique na estrela. A seção **Favoritos** abre suas páginas mais usadas sem alterar a árvore.
 - **Alternar a barra lateral:** `⌘\` (`Ctrl+\`).
 
 ## Capas
@@ -61,6 +62,10 @@ No macOS, o app e o servidor MCP usam o mesmo banco SQLite:
 ```text
 ~/Library/Application Support/Memobot/memobot.db
 ```
+
+## Uso offline
+
+Criar, editar, pesquisar e consultar notas pelo app funciona sem internet. Provedores de IA remotos precisam de conexão; Ollama e LM Studio usam um serviço local. O servidor MCP roda localmente, mas o Claude precisa de internet para conversar com ele.
 
 ## Conectar o MCP ao Claude
 
