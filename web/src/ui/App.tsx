@@ -2,10 +2,14 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Page } from "./types";
+import { Mascot } from "./Mascot";
 import { AIChat } from "./AIChat";
-import { Reader } from "./blocks/Reader";
+import { FileTree } from "./FileTree";
 import { PageCover } from "./cover/Cover";
 import { pruneCovers } from "./cover/store";
+import { Reader } from "./blocks/Reader";
+import { resolvedTheme, settings, updateSettings } from "./settings/store";
+import { SettingsDialog } from "./settings/SettingsDialog";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -15,17 +19,15 @@ const call = async <T,>(command: string, args?: Record<string, unknown>): Promis
   const pages = localRead();
   if (command === "list_pages" || command === "search_pages") return (command === "list_pages" ? pages : pages.filter((p) => `${p.title} ${p.content}`.toLowerCase().includes(String(args?.query).toLowerCase()))) as T;
   if (command === "get_page") return pages.find((p) => p.id === args?.id) as T;
-  if (command === "create_page") { const now = new Date().toISOString(); const page = { id: crypto.randomUUID(), title: args?.title as string, content: "", parent_id: args?.parent_id as string | null, updated_at: now }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
-  if (command === "update_page") { const i = pages.findIndex((p) => p.id === args?.id); if (i < 0) throw new Error("Page not found"); pages[i] = { ...pages[i], title: args?.title as string, content: args?.content as string, parent_id: (args?.parent_id as string | null) ?? null, updated_at: new Date().toISOString() }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
+  if (command === "create_page") { const now = new Date().toISOString(); const page = { id: crypto.randomUUID(), title: args?.title as string, content: "", parent_id: ((args?.parentId ?? args?.parent_id) as string | null) ?? null, updated_at: now }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
+  if (command === "update_page") { const i = pages.findIndex((p) => p.id === args?.id); if (i < 0) throw new Error("Page not found"); pages[i] = { ...pages[i], title: args?.title as string, content: args?.content as string, parent_id: ("parentId" in (args ?? {}) ? args?.parentId : args?.parent_id) as string | null ?? null, updated_at: new Date().toISOString() }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
   if (command === "delete_page") { const remove = new Set([String(args?.id)]); let count = 0; while (count !== remove.size) { count = remove.size; pages.forEach((p) => { if (p.parent_id && remove.has(p.parent_id)) remove.add(p.id); }); } localStorage.setItem(browserKey, JSON.stringify(pages.filter((p) => !remove.has(p.id)))); return undefined as T; }
   throw new Error(`Unsupported command ${command}`);
 };
 
-type Theme = "light" | "dark";
-const themeKey = "memobot.theme";
-const readTheme = (): Theme => (typeof localStorage !== "undefined" && localStorage.getItem(themeKey) === "dark" ? "dark" : "light");
-if (typeof document !== "undefined") document.documentElement.dataset.theme = readTheme();
 
+const TrashIcon = () => <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.75 4.25h10.5M6.25 4.25V2.75h3.5v1.5M4.25 4.25l.6 8.4a1 1 0 0 0 1 .93h4.3a1 1 0 0 0 1-.93l.6-8.4"/></svg>;
+const FullscreenIcon = () => <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 2.5h-3v3M10.5 2.5h3v3M2.5 10.5v3h3M13.5 10.5v3h-3"/></svg>;
 type SlashState = { start: number; index: number; top: number };
 type NotesSnapshot = { version: number; pages: Page[] | null };
 const blocks: [string, string][] = [["Texto", ""], ["Título 1", "# "], ["Título 2", "## "], ["Título 3", "### "], ["Tarefa", "- [ ] "], ["Lista", "- "], ["Lista numerada", "1. "], ["Citação", "> "], ["Código", "```\n\n```"], ["Divisor", "---\n"],
@@ -50,9 +52,9 @@ const caretTop = (area: HTMLTextAreaElement, position: number) => {
 };
 
 export default function App() {
-  const [theme, setTheme] = createSignal<Theme>(readTheme());
-  createEffect(() => { const t = theme(); document.documentElement.dataset.theme = t; localStorage.setItem(themeKey, t); });
-  const toggleTheme = () => setTheme((t) => (t === "light" ? "dark" : "light"));
+  const theme = resolvedTheme;
+  const toggleTheme = () => updateSettings({ theme: theme() === "dark" ? "light" : "dark" });
+  const [prefs, setPrefs] = createSignal(false);
   const [pages, setPages] = createSignal<Page[]>([]);
   const [active, setActive] = createSignal<Page | null>(null);
   const [title, setTitle] = createSignal("");
@@ -60,6 +62,23 @@ export default function App() {
   const [query, setQuery] = createSignal("");
   const [status, setStatus] = createSignal("Salvo");
   const [sidebar, setSidebar] = createSignal(true);
+  const [fullscreen, setFullscreen] = createSignal(false);
+  const toggleFullscreen = async () => {
+    try {
+      if (isDesktop) {
+        const current = getCurrentWindow();
+        const next = !(await current.isFullscreen());
+        await current.setFullscreen(next);
+        setFullscreen(next);
+        return;
+      }
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+      setFullscreen(!!document.fullscreenElement);
+    } catch (error) {
+      console.error("Não foi possível alternar para tela cheia", error);
+    }
+  };
   const [mode, setMode] = createSignal<"edit" | "read">(localStorage.getItem("memobot.mode") === "read" ? "read" : "edit");
   const toggleMode = () => { const next = mode() === "edit" ? "read" : "edit"; setMode(next); localStorage.setItem("memobot.mode", next); setSlash(null); if (next === "edit") setTimeout(() => editorRef?.focus(), 0); };
   const [slash, setSlash] = createSignal<SlashState | null>(null);
@@ -105,8 +124,18 @@ export default function App() {
   };
   const choose = async (page: Page) => { if (!(await flush())) return; if (!page.content.trim()) setMode("edit"); setActive(page); setTitle(page.title); setContent(page.content); localStorage.setItem("memobot.lastPage", page.id); };
   const scheduleSave = () => { setStatus("Salvando…"); clearTimeout(timer); timer = setTimeout(() => { timer = undefined; void save(); }, 550); };
-  const create = async (parentId: string | null = null) => { if (!(await flush())) return; const page = await call<Page>("create_page", { title: "Sem título", parentId }); await refresh(); setMode("edit"); setActive(page); setTitle(page.title); setContent(""); localStorage.setItem("memobot.lastPage", page.id); };
-  const remove = async () => { const id = deleteId(); if (!id) return; await call("delete_page", { id }); setDeleteId(null); const remaining = await refresh(); pruneCovers(remaining.map((page) => page.id)); const selected = active(); if (selected && !pages().some((p) => p.id === selected.id)) { setActive(null); setTitle(""); setContent(""); localStorage.removeItem("memobot.lastPage"); } };
+  const create = async (parentId: string | null = null) => { if (!(await flush())) return; const page = await call<Page>("create_page", { title: "", parentId }); await refresh(); setMode("edit"); setActive(page); setTitle(page.title); setContent(""); localStorage.setItem("memobot.lastPage", page.id); setTimeout(() => document.querySelector<HTMLInputElement>(".title-input")?.focus(), 0); };
+  const move = async (id: string, parentId: string | null) => {
+    const isActive = active()?.id === id;
+    if (isActive && !(await flush())) return;
+    const page = pages().find((p) => p.id === id); if (!page) return;
+    try {
+      const next = await call<Page>("update_page", { id, title: isActive ? title() : page.title, content: isActive ? content() : page.content, parentId });
+      if (isActive) setActive(next);
+      await refresh();
+    } catch { setStatus("Não foi possível salvar"); }
+  };
+  const remove = async () => { const id = deleteId(); if (!id) return; await call("delete_page", { id }); setDeleteId(null); const remaining = await refresh(); pruneCovers(remaining.map((p) => p.id)); const selected = active(); if (selected && !pages().some((p) => p.id === selected.id)) { setActive(null); setTitle(""); setContent(""); localStorage.removeItem("memobot.lastPage"); } };
   const filtered = createMemo(() => { const q = query().trim().toLowerCase(); return q ? pages().filter((p) => `${p.title} ${p.content}`.toLowerCase().includes(q)) : pages(); });
   const tree = createMemo(() => {
     const all = filtered();
@@ -180,6 +209,9 @@ export default function App() {
     setTimeout(() => { editorRef?.focus(); editorRef?.setSelectionRange(caret, caret); }, 0);
   };
   const syncSlash = () => { const st = slash(); if (!st || !editorRef) return; const value = content(); const pos = editorRef.selectionEnd; const typed = value.slice(st.start + 1, pos); if (value[st.start] !== "/" || pos <= st.start || /[\s]/.test(typed) || typed.length > 20) setSlash(null); else { if (st.index >= slashItems().length) setSlash({ ...st, index: 0 }); setCaretTick((n) => n + 1); } };
+  createEffect(() => { content(); active(); settings(); requestAnimationFrame(() => { if (!editorRef) return; editorRef.style.height = "auto"; editorRef.style.height = `${editorRef.scrollHeight}px`; }); });
+  const retrySave = () => { if (timer) { clearTimeout(timer); timer = undefined; } void save(); };
+
   const checkExternalNotes = async () => {
     if (!initialized || checkingNotes || status() !== "Salvo") return;
     checkingNotes = true;
@@ -227,30 +259,27 @@ export default function App() {
       if (page && !active()) { setActive(page); setTitle(page.title); setContent(page.content); }
       initialized = true;
     })();
-    const keyboard = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && active()) { event.preventDefault(); toggleMode(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") { event.preventDefault(); void create(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); document.querySelector<HTMLInputElement>(".search input")?.focus(); } if ((event.metaKey || event.ctrlKey) && event.key === "\\") { event.preventDefault(); setSidebar((v) => !v); } };
+    const keyboard = (event: KeyboardEvent) => { if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "e" && active()) { event.preventDefault(); toggleMode(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "n") { event.preventDefault(); void create(); } if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") { event.preventDefault(); document.querySelector<HTMLInputElement>(".search input")?.focus(); } if ((event.metaKey || event.ctrlKey) && event.key === "\\") { event.preventDefault(); setSidebar((v) => !v); } if ((event.metaKey || event.ctrlKey) && event.key === ",") { event.preventDefault(); setPrefs((v) => !v); } if ((event.metaKey && event.ctrlKey && event.key.toLowerCase() === "f") || (event.key === "F11" && !event.metaKey && !event.ctrlKey)) { event.preventDefault(); void toggleFullscreen(); } };
     window.addEventListener("keydown", keyboard);
+    const fullscreenChange = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener("fullscreenchange", fullscreenChange);
+    if (isDesktop) void getCurrentWindow().isFullscreen().then(setFullscreen);
     let removeCloseListener: (() => void) | undefined;
     if (isDesktop) void getCurrentWindow().onCloseRequested(async (event) => { if (status() !== "Salvo") { event.preventDefault(); if (await flush()) await getCurrentWindow().close(); } }).then((unlisten) => { removeCloseListener = unlisten; });
     const external = isDesktop ? setInterval(() => void checkExternalNotes(), 1500) : undefined;
-    onCleanup(() => { window.removeEventListener("keydown", keyboard); clearInterval(external); if (timer) clearTimeout(timer); removeCloseListener?.(); });
+    onCleanup(() => { window.removeEventListener("keydown", keyboard); document.removeEventListener("fullscreenchange", fullscreenChange); clearInterval(external); if (timer) clearTimeout(timer); removeCloseListener?.(); });
   });
 
   const saving = () => status() !== "Salvo";
-  return <main class="shell">
-    <Show when={sidebar()}><aside class="sidebar"><div class="brand"><span class="brand-mark">M</span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><For each={tree().get(null) ?? []} fallback={<p class="nav-empty">{query() ? "Nada encontrado" : "Sem páginas"}</p>}>{(p) => <PageRow page={p} pages={tree()} activeId={active()?.id} choose={choose} remove={setDeleteId} add={create}/>}</For></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☾" : "☀"}</span>{theme() === "dark" ? "Escuro" : "Claro"}</button></div></aside></Show>
-    <section class="workspace"><header class="topbar"><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><span class={`save-status ${saving() ? "busy" : ""}`} aria-live="polite">{saving() ? status() : ""}</span><button class="icon-button" title={theme() === "dark" ? "Tema claro" : "Tema escuro"} aria-label="Alternar tema" onClick={toggleTheme}>{theme() === "dark" ? "☀" : "☾"}</button><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}>⋯</button></Show></div></header>
-      <Show when={active()} fallback={<div class="empty"><button class="ghost" onClick={() => void create()}>＋ Nova página</button></div>}>
-        <PageCover pageId={active()!.id}/>
-        <article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><strong>{slashQuery() ? `Blocos · ${slashQuery()}` : "Blocos"}</strong><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => <button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseEnter={() => setSlash({ ...st(), index: i() })} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span>{label}</span><kbd>{value.split("\n")[0].trim() || "↵"}</kbd></button>}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}><textarea ref={editorRef} class="content-input" value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={false}/></Show></article>
+  return <main class={`shell ${isDesktop ? "desktop" : ""} ${fullscreen() ? "fullscreen" : ""}`}>
+    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div></aside></Show>
+    <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"} fallback={<span class="save-status" aria-live="polite">{saving() ? status() : ""}</span>}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
+      <Show when={active()} fallback={<div class="empty"><div class="empty-inner"><Mascot size={88} lines class="empty-mascot"/><button class="ghost strong" onClick={() => void create()}>＋ Nova página <kbd>⌘N</kbd></button></div></div>}>
+        <PageCover pageId={active()!.id}/><article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><strong>{slashQuery() ? `Blocos · ${slashQuery()}` : "Blocos"}</strong><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => <button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseEnter={() => setSlash({ ...st(), index: i() })} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span>{label}</span><kbd>{value.split("\n")[0].trim() || "↵"}</kbd></button>}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}><textarea ref={editorRef} class="content-input" value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/></Show></article>
       </Show>
     </section>
-    <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={deleteId()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDeleteId(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Excluir página?</h2><p>Subpáginas também serão excluídas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setDeleteId(null)}>Cancelar</button><button class="danger" onClick={() => void remove()}>Excluir</button></div></section></div></Show>
+    <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
+    <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)}/></Show>
   </main>;
-}
-
-function PageRow(props: { page: Page; pages: Map<string | null, Page[]>; activeId?: string; choose: (page: Page) => void; remove: (id: string) => void; add: (parentId: string | null) => void }) {
-  const [open, setOpen] = createSignal(true);
-  const children = () => props.pages.get(props.page.id) ?? [];
-  return <div class="tree-node"><div class={`page-row ${props.activeId === props.page.id ? "active" : ""}`}><button class="chevron" aria-label={children().length ? (open() ? "Recolher" : "Expandir") : undefined} aria-hidden={!children().length} tabIndex={children().length ? 0 : -1} disabled={!children().length} onClick={() => setOpen((v) => !v)}><span class={open() ? "caret open" : "caret"}>{children().length ? "›" : "·"}</span></button><button class="page-link" onClick={() => props.choose(props.page)}><span class="page-title">{props.page.title || "Sem título"}</span></button><div class="row-actions"><button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => props.add(props.page.id)}>＋</button><button title="Excluir" aria-label="Excluir página" onClick={() => props.remove(props.page.id)}>⋯</button></div></div><Show when={open()}><div class="children"><For each={children()}>{(child) => <PageRow page={child} pages={props.pages} activeId={props.activeId} choose={props.choose} remove={props.remove} add={props.add}/>}</For></div></Show></div>;
 }

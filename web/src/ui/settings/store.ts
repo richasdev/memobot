@@ -1,0 +1,56 @@
+import { createSignal } from "solid-js";
+
+/** Preferências de aparência e editor. Aplicadas como atributos/variáveis CSS no <html>, sem re-render. */
+export type ThemePref = "light" | "dark" | "system";
+export type FontPref = "sans" | "serif" | "mono";
+export type SizePref = "small" | "default" | "large";
+export type WidthPref = "normal" | "wide" | "full";
+export type DensityPref = "compact" | "default" | "relaxed";
+
+export type Settings = {
+  theme: ThemePref; font: FontPref; size: SizePref; width: WidthPref; density: DensityPref;
+  spellcheck: boolean; reduceMotion: boolean; sidebarFont: boolean;
+};
+
+const key = "memobot.settings";
+export const defaults: Settings = { theme: "light", font: "sans", size: "default", width: "full", density: "default", spellcheck: false, reduceMotion: false, sidebarFont: false };
+
+const load = (): Settings => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || "null");
+    if (saved) return { ...defaults, ...saved };
+    const legacy = localStorage.getItem("memobot.theme"); // tema salvo antes das configurações
+    return { ...defaults, theme: legacy === "dark" ? "dark" : "light" };
+  } catch { return { ...defaults }; }
+};
+
+const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+const [settings, setSignal] = createSignal<Settings>(load());
+const [systemDark, setSystemDark] = createSignal(!!media?.matches);
+media?.addEventListener("change", (e) => { setSystemDark(e.matches); apply(settings()); });
+
+export const resolvedTheme = () => { const t = settings().theme; return t === "system" ? (systemDark() ? "dark" : "light") : t; };
+
+const sizes: Record<SizePref, string> = { small: "14px", default: "16px", large: "18px" };
+const widths: Record<WidthPref, string> = { normal: "708px", wide: "900px", full: "100%" };
+const leading: Record<DensityPref, string> = { compact: "1.45", default: "1.6", relaxed: "1.8" };
+
+function apply(s: Settings) {
+  const root = document.documentElement;
+  root.dataset.theme = s.theme === "system" ? (media?.matches ? "dark" : "light") : s.theme;
+  root.dataset.font = s.font;
+  root.dataset.motion = s.reduceMotion ? "reduce" : "full";
+  root.dataset.sidebarFont = s.sidebarFont ? "page" : "ui";
+  root.style.setProperty("--page-size", sizes[s.size]);
+  root.style.setProperty("--page-width", widths[s.width]);
+  root.style.setProperty("--page-leading", leading[s.density]);
+}
+if (typeof document !== "undefined") apply(settings());
+
+export { settings };
+export function updateSettings(patch: Partial<Settings>) {
+  const next = { ...settings(), ...patch }; setSignal(next); apply(next);
+  localStorage.setItem(key, JSON.stringify(next));
+  if (patch.theme) localStorage.setItem("memobot.theme", resolvedTheme()); // mantém compatibilidade
+}
+export const resetSettings = () => updateSettings({ ...defaults });
