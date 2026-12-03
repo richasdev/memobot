@@ -3,7 +3,7 @@ import { animate, createTimeline, stagger, svg, utils } from "animejs";
 import { animate as motionAnimate } from "motion";
 import { spring } from "./motion";
 
-/** Abertura do app (~1,8 s, pulável com clique ou qualquer tecla). Coreografia em anime.js:
+/** Abertura do app (~2 s no total, pulável com clique ou qualquer tecla). Coreografia em anime.js:
  *  1. a grade de pontos acende em onda a partir do centro;
  *  2. o Memo se desenha (corpo, pautas), a espiral cai, os olhos abrem, a estrela gira e ele pisca;
  *  3. o nome sobe letra a letra;
@@ -46,7 +46,7 @@ export function Splash(props: { onDone: () => void }) {
     utils.set(name.children, { opacity: 0, translateY: 14, rotate: 6 });
     utils.set(grid.children, { scale: 0, opacity: 0 });
 
-    const tl = createTimeline({ onComplete: () => setTimeout(leave, 160) })
+    const tl = createTimeline()
       .add(grid.children, { scale: [0, 1], opacity: ((_: unknown, i: number) => dotAlpha(i)) as unknown as number, duration: 520, delay: stagger(14, { grid: [COLS, ROWS], from: "center" }), ease: "outQuad" }, 0)
       .add(logo, { scale: [0.86, 1], duration: 900, ease: "outElastic(1, .6)" }, 40)
       .add(body, { draw: ["0 0", "0 1"], duration: 560, ease: "inOutQuad" }, 60)
@@ -62,7 +62,8 @@ export function Splash(props: { onDone: () => void }) {
 
     const skip = () => leave();
     addEventListener("keydown", skip, { once: true });
-    onCleanup(() => { tl.pause(); removeEventListener("keydown", skip); });
+    const timer = setTimeout(leave, 1450); // sai no meio do pulso: a abertura nunca passa de ~2 s
+    onCleanup(() => { tl.pause(); clearTimeout(timer); removeEventListener("keydown", skip); });
   });
 
   return <div ref={el} class="intro-splash" role="presentation" aria-hidden="true" onPointerDown={leave}>
