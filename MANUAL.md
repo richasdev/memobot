@@ -48,6 +48,10 @@ Digite `/` em uma linha vazia para inserir um bloco. Clique em **Ler** ou use `�
 
 Use o botão de sol/lua na barra superior ou **Claro/Escuro** no rodapé da barra lateral. A escolha fica salva neste app.
 
+## Captura rápida
+
+No app desktop aberto, use `⌥⇧Space` para abrir a captura rápida. O atalho pode ser alterado ou desligado em **Configurações → Captura rápida**. Escreva e pressione Enter para salvar na página **Caixa de entrada**; Shift+Enter insere uma nova linha. Fechar a janela mantém o rascunho para a próxima abertura. Não é necessária uma permissão adicional do macOS.
+
 ## Mini chat com o Memo
 
 Abra pelo mascote no canto inferior direito ou use `⌘J` (`Ctrl+J`). Clique no nome do provedor no topo do chat. Para OpenAI, Anthropic, Google Gemini, OpenRouter, Groq ou Mistral, salve uma chave de API, escolha o modelo e clique em **Usar este**. Cada chave fica separada no Chaves do macOS. **Testar** envia uma mensagem curta ao modelo e está sujeito à cobrança da API.

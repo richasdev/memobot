@@ -17,6 +17,8 @@ pub enum CoreError {
     Cycle,
     #[error("invalid cover image or position")]
     InvalidCover,
+    #[error("capture text cannot be empty")]
+    InvalidCapture,
 }
 
 pub type Result<T> = std::result::Result<T, CoreError>;
@@ -433,6 +435,36 @@ impl Store {
         self.replace_blocks(&id, &[], &markdown_to_blocks(content))?;
         tx.commit()?;
         Ok(page)
+    }
+
+    pub fn quick_capture(&self, content: &str) -> Result<Page> {
+        if content.trim().is_empty() {
+            return Err(CoreError::InvalidCapture);
+        }
+        let inbox = self
+            .conn
+            .query_row(
+                "SELECT id,parent_id,title,content,updated_at,favorite,deleted_at FROM pages
+                 WHERE parent_id IS NULL AND title='Caixa de entrada' AND deleted_at IS NULL
+                 ORDER BY created_at LIMIT 1",
+                [],
+                row_page,
+            )
+            .optional()?;
+        let inbox = match inbox {
+            Some(page) => page,
+            None => self.create_page("Caixa de entrada", None, "")?,
+        };
+        let timestamp: String = self.conn.query_row(
+            "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')",
+            [],
+            |row| row.get(0),
+        )?;
+        self.create_page(
+            &format!("Captura · {timestamp}"),
+            Some(&inbox.id),
+            content.trim(),
+        )
     }
 
     pub fn import_page(

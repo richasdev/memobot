@@ -3,9 +3,71 @@ mod ai;
 
 use memobot_core::{CoreError, Page, PageCover, Store};
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 struct AppState(Mutex<Store>);
+struct CaptureShortcut(Mutex<Option<String>>);
+
+#[tauri::command]
+fn quick_capture(content: String, state: tauri::State<'_, AppState>) -> Result<Page, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .quick_capture(&content)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn set_capture_shortcut(
+    shortcut: String,
+    enabled: bool,
+    app: AppHandle,
+    current: tauri::State<'_, CaptureShortcut>,
+) -> Result<(), String> {
+    let mut current = current.0.lock().unwrap();
+    if current.as_deref() == Some(shortcut.as_str()) && enabled {
+        return Ok(());
+    }
+    if !enabled {
+        if let Some(previous) = current.as_deref() {
+            app.global_shortcut()
+                .unregister(previous)
+                .map_err(|error| error.to_string())?;
+        }
+        *current = None;
+        return Ok(());
+    }
+    app.global_shortcut()
+        .register(shortcut.as_str())
+        .map_err(|error| error.to_string())?;
+    if let Some(previous) = current.replace(shortcut) {
+        let _ = app.global_shortcut().unregister(previous.as_str());
+    }
+    Ok(())
+}
+
+fn open_capture(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("capture") {
+        let _ = window.show();
+        let _ = window.set_focus();
+        let _ = window.emit("memobot:quick-capture", ());
+        return;
+    }
+    let _ = WebviewWindowBuilder::new(
+        app,
+        "capture",
+        WebviewUrl::App("index.html?capture=1".into()),
+    )
+    .title("Captura rápida")
+    .inner_size(480.0, 330.0)
+    .resizable(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .center()
+    .build();
+}
 
 fn cover_error(error: CoreError) -> String {
     match error {
@@ -187,8 +249,18 @@ fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<
 
 fn main() {
     tauri::Builder::default()
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, _shortcut, event| {
+                    if event.state() == ShortcutState::Pressed {
+                        open_capture(app);
+                    }
+                })
+                .build(),
+        )
         .setup(|app| {
             app.manage(ai::ChatClient::default());
+            app.manage(CaptureShortcut(Mutex::new(None)));
             let path = std::env::var_os("MEMOBOT_DB_PATH")
                 .map(std::path::PathBuf::from)
                 .unwrap_or_else(|| {
@@ -212,6 +284,8 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            quick_capture,
+            set_capture_shortcut,
             list_pages,
             get_page,
             get_page_cover,

@@ -13,9 +13,11 @@ import { SettingsDialog } from "./settings/SettingsDialog";
 import { EditorContextMenu, fileToMarkdown } from "./editor/ContextMenu";
 import { BlockEditor } from "./BlockEditor";
 import { downloadMarkdown, exportMarkdown, parseMarkdown, type ImportedPage } from "./markdownTransfer";
+import { QuickCapture } from "./QuickCapture";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const isCaptureWindow = new URLSearchParams(window.location.search).get("capture") === "1";
 const localRead = (): Page[] => (JSON.parse(localStorage.getItem(browserKey) || "[]") as Page[]).map((page) => ({ ...page, favorite: Boolean(page.favorite), deleted_at: page.deleted_at ?? null }));
 const call = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
   if (isDesktop) return invoke<T>(command, args);
@@ -68,6 +70,7 @@ const caretTop = (area: HTMLTextAreaElement, position: number) => {
 };
 
 export default function App() {
+  if (isCaptureWindow) return <QuickCapture/>;
   const theme = resolvedTheme;
   const toggleTheme = () => updateSettings({ theme: theme() === "dark" ? "light" : "dark" });
   const [prefs, setPrefs] = createSignal(false);
@@ -354,6 +357,7 @@ export default function App() {
   };
 
   onMount(() => {
+    if (isDesktop) void invoke("set_capture_shortcut", { shortcut: settings().quickCaptureShortcut, enabled: settings().quickCaptureEnabled }).catch(() => notify("Atalho global indisponível. Confira Configurações → Captura rápida."));
     void (async () => {
       let all: Page[];
       if (isDesktop) {

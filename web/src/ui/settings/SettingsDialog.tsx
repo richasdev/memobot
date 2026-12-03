@@ -1,8 +1,9 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 import { type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
 
-type Section = "aparencia" | "editor" | "atalhos";
-const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["atalhos", "Atalhos"]];
+type Section = "aparencia" | "editor" | "captura" | "atalhos";
+const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["atalhos", "Atalhos"]];
 
 const shortcuts: [string, string][] = [
   ["⌘ N", "Nova página"], ["⌘ K", "Buscar"], ["⌘ E", "Ler / editar"], ["⌘ J", "Abrir o Memo (IA)"],
@@ -24,6 +25,16 @@ export function SettingsDialog(props: { onClose: () => void }) {
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
+  const [shortcutDraft, setShortcutDraft] = createSignal(s().quickCaptureShortcut);
+  const [captureStatus, setCaptureStatus] = createSignal("");
+  const applyCaptureShortcut = async () => {
+    const shortcut = shortcutDraft().trim();
+    if (!shortcut) { setCaptureStatus("Informe um atalho."); return; }
+    try {
+      await invoke("set_capture_shortcut", { shortcut, enabled: s().quickCaptureEnabled });
+      set({ quickCaptureShortcut: shortcut }); setCaptureStatus("Atalho salvo.");
+    } catch { setCaptureStatus("Atalho em conflito ou inválido; o atalho anterior foi mantido."); }
+  };
 
   onMount(() => {
     const prev = document.activeElement as HTMLElement | null;
@@ -69,6 +80,12 @@ export function SettingsDialog(props: { onClose: () => void }) {
 
         <Show when={section() === "editor"}>
           <Row title="Corretor ortográfico" hint="Sublinha palavras com erro ao escrever."><Toggle label="Corretor ortográfico" checked={s().spellcheck} onChange={(spellcheck) => set({ spellcheck })}/></Row>
+        </Show>
+
+        <Show when={section() === "captura"}>
+          <Row title="Atalho global" hint="Abre uma janela pequena para salvar na Caixa de entrada."><Toggle label="Ativar captura rápida" checked={s().quickCaptureEnabled} onChange={(quickCaptureEnabled) => { void invoke("set_capture_shortcut", { shortcut: s().quickCaptureShortcut, enabled: quickCaptureEnabled }).then(() => { set({ quickCaptureEnabled }); setCaptureStatus(quickCaptureEnabled ? "Atalho ativado." : "Atalho desativado."); }).catch(() => setCaptureStatus("Atalho em conflito; o ajuste anterior foi mantido.")); }}/></Row>
+          <Row title="Combinação de teclas" hint="Exemplo padrão: Alt+Shift+Space (⌥⇧Space)."><div class="capture-shortcut-controls"><input class="capture-shortcut-input" value={shortcutDraft()} onInput={(event) => setShortcutDraft(event.currentTarget.value)} aria-label="Atalho global da captura"/><button class="secondary" onClick={() => void applyCaptureShortcut()}>Aplicar</button></div></Row>
+          <Show when={captureStatus()}><p class="capture-shortcut-status" role="status">{captureStatus()}</p></Show>
         </Show>
 
         <Show when={section() === "atalhos"}>

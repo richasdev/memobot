@@ -1,0 +1,16 @@
+.quick-capture{box-sizing:border-box;min-height:100vh;padding:24px;background:var(--bg,#fff);color:var(--text,#191919);font-family:var(--ui-font,Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);display:flex;flex-direction:column;gap:20px}
+.quick-capture header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.quick-capture header small{font-size:10px;letter-spacing:.1em;color:var(--soft,#707070);font-weight:600}
+.quick-capture h1{font-size:18px;line-height:1.25;margin:6px 0 0;font-weight:650}
+.quick-close{height:28px;width:28px;border:0;border-radius:6px;background:transparent;color:var(--soft,#707070);font-size:22px;line-height:1;cursor:pointer}
+.quick-close:hover{background:var(--hover,#f2f2f2);color:var(--text,#191919)}
+.quick-capture form{display:flex;flex:1;min-height:0;flex-direction:column;gap:12px}
+.quick-capture textarea{box-sizing:border-box;flex:1;min-height:140px;resize:none;border:1px solid var(--line,#dedede);border-radius:8px;padding:14px;background:var(--bg,#fff);color:var(--text,#191919);font:inherit;font-size:15px;line-height:1.6;outline:none}
+.quick-capture textarea:focus{border-color:var(--text,#191919);box-shadow:0 0 0 2px color-mix(in srgb,var(--text,#191919) 12%,transparent)}
+.quick-capture textarea::placeholder{color:var(--soft,#707070)}
+.quick-capture footer{display:flex;align-items:center;justify-content:space-between;gap:12px;color:var(--soft,#707070);font-size:11px}
+.quick-capture footer button{height:32px;padding:0 12px;border:1px solid var(--text,#191919);border-radius:6px;background:var(--text,#191919);color:var(--bg,#fff);font-size:12px;font-weight:600;cursor:pointer}
+.quick-capture footer button:disabled{opacity:.45;cursor:default}
+.quick-error{margin:0;color:#a22;font-size:12px}
+:root[data-theme="dark"] .quick-capture{--bg:#191919;--text:#eee;--soft:#aaa;--line:#444;--hover:#303030}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]) .quick-capture{--bg:#191919;--text:#eee;--soft:#aaa;--line:#444;--hover:#303030}}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture-window",
+  "description": "Permite salvar uma captura rápida na janela compacta.",
+  "windows": ["capture"],
+  "permissions": ["core:default"]
+}
