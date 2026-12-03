@@ -6,11 +6,13 @@ import { Mascot } from "./Mascot";
 import { AIChat } from "./AIChat";
 import { FileTree } from "./FileTree";
 import { PageCover } from "./cover/Cover";
+import { getCover, setCover } from "./cover/store";
 import { Reader } from "./blocks/Reader";
 import { resolvedTheme, settings, updateSettings } from "./settings/store";
 import { SettingsDialog } from "./settings/SettingsDialog";
 import { EditorContextMenu, fileToMarkdown } from "./editor/ContextMenu";
 import { BlockEditor } from "./BlockEditor";
+import { downloadMarkdown, exportMarkdown, parseMarkdown, type ImportedPage } from "./markdownTransfer";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -20,7 +22,8 @@ const call = async <T,>(command: string, args?: Record<string, unknown>): Promis
   const pages = localRead();
   if (command === "list_pages" || command === "search_pages") return (command === "list_pages" ? pages.filter((p) => !p.deleted_at) : pages.filter((p) => !p.deleted_at && `${p.title} ${p.content}`.toLowerCase().includes(String(args?.query).toLowerCase()))) as T;
   if (command === "get_page") return pages.find((p) => p.id === args?.id && !p.deleted_at) as T;
-  if (command === "create_page") { const now = new Date().toISOString(); const page = { id: crypto.randomUUID(), title: args?.title as string, content: "", parent_id: ((args?.parentId ?? args?.parent_id) as string | null) ?? null, updated_at: now, favorite: false, deleted_at: null }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
+  if (command === "create_page") { const now = new Date().toISOString(); const page = { id: crypto.randomUUID(), title: args?.title as string, content: (args?.content as string | undefined) ?? "", parent_id: ((args?.parentId ?? args?.parent_id) as string | null) ?? null, updated_at: now, favorite: false, deleted_at: null }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
+  if (command === "import_page") { const now = new Date().toISOString(); const requestedId = String(args?.id ?? crypto.randomUUID()); const page = { id: pages.some((p) => p.id === requestedId) ? crypto.randomUUID() : requestedId, title: args?.title as string, content: args?.content as string, parent_id: ((args?.parentId ?? args?.parent_id) as string | null) ?? null, updated_at: now, favorite: false, deleted_at: null }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
   if (command === "update_page") { const i = pages.findIndex((p) => p.id === args?.id && !p.deleted_at); if (i < 0) throw new Error("Page not found"); pages[i] = { ...pages[i], title: args?.title as string, content: args?.content as string, parent_id: ("parentId" in (args ?? {}) ? args?.parentId : args?.parent_id) as string | null ?? null, updated_at: new Date().toISOString() }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
   if (command === "set_page_favorite") { const i = pages.findIndex((p) => p.id === args?.id); if (i < 0) throw new Error("Page not found"); pages[i] = { ...pages[i], favorite: Boolean(args?.favorite) }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
   if (command === "delete_page") { const remove = new Set([String(args?.id)]); let count = 0; while (count !== remove.size) { count = remove.size; pages.forEach((p) => { if (p.parent_id && remove.has(p.parent_id)) remove.add(p.id); }); } const deletedAt = new Date().toISOString(); pages.forEach((p) => { if (remove.has(p.id)) p.deleted_at = deletedAt; }); localStorage.setItem(browserKey, JSON.stringify(pages)); return undefined as T; }
@@ -103,6 +106,8 @@ export default function App() {
   const [deleteId, setDeleteId] = createSignal<string | null>(null);
   const [trashOpen, setTrashOpen] = createSignal(false);
   const [trashPages, setTrashPages] = createSignal<Page[]>([]);
+  const [importPages, setImportPages] = createSignal<ImportedPage[] | null>(null);
+  let importInput!: HTMLInputElement;
   let editorRef!: HTMLTextAreaElement;
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number; editor: HTMLTextAreaElement; onChange: (value: string) => void } | null>(null);
   const showEditorMenu = (event: MouseEvent, editor: HTMLTextAreaElement, onChange: (value: string) => void = (value) => { setContent(value); scheduleSave(); }) => {
@@ -186,6 +191,64 @@ export default function App() {
   };
   const openTrash = async () => { setTrashPages(await call<Page[]>("list_trash")); setTrashOpen(true); };
   const restore = async (page: Page) => { await call("restore_page", { id: page.id }); await refresh(); setTrashPages(await call<Page[]>("list_trash")); };
+  const exportSpace = async () => {
+    if (!(await flush())) return;
+    try {
+      const all = await call<Page[]>("list_pages");
+      const pagesWithCovers = await Promise.all(all.map(async (page) => ({ ...page, cover: await getCover(page.id) })));
+      downloadMarkdown(await exportMarkdown(pagesWithCovers), "memobot-export.md");
+      notify("Exportação Markdown pronta.");
+    } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível exportar."); }
+  };
+  const exportCurrentPage = async () => {
+    const current = active(); if (!current || !(await flush())) return;
+    try {
+      const all = await call<Page[]>("list_pages");
+      const included = new Set([current.id]); let changed = true;
+      while (changed) { changed = false; all.forEach((page) => { if (page.parent_id && included.has(page.parent_id) && !included.has(page.id)) { included.add(page.id); changed = true; } }); }
+      const branch = all.filter((page) => included.has(page.id));
+      const pagesWithCovers = await Promise.all(branch.map(async (page) => ({ ...page, cover: await getCover(page.id) })));
+      const filename = (current.title || "pagina").replace(/[\\/:*?"<>|]/g, "-").trim() || "pagina";
+      downloadMarkdown(await exportMarkdown(pagesWithCovers), `${filename}.md`);
+      notify("Página exportada com subpáginas.");
+    } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível exportar."); }
+  };
+  const chooseMarkdown = async (files: FileList | null) => {
+    if (!files?.length) return;
+    try {
+      const parsed = await Promise.all([...files].filter((file) => file.name.toLowerCase().endsWith(".md") || file.type === "text/markdown" || file.type === "text/plain").map(parseMarkdown));
+      const imported = parsed.flat();
+      if (!imported.length) throw new Error("Escolha um ou mais arquivos Markdown.");
+      setImportPages(imported);
+    } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível importar."); }
+    finally { if (importInput) importInput.value = ""; }
+  };
+  const confirmImport = async () => {
+    const incoming = importPages(); if (!incoming?.length) return;
+    if (!(await flush())) return;
+    const oldIds = new Set(incoming.map((page) => page.id));
+    const pending = [...incoming]; const ids = new Map<string, string>();
+    const titles = new Set(pages().map((page) => page.title.trim().toLocaleLowerCase()));
+    try {
+      while (pending.length) {
+        let index = pending.findIndex((page) => !page.parent_id || ids.has(page.parent_id) || !oldIds.has(page.parent_id));
+        if (index < 0) index = 0;
+        const page = pending.splice(index, 1)[0];
+        let nextTitle = page.title.trim() || "Sem título";
+        if (titles.has(nextTitle.toLocaleLowerCase())) {
+          const base = `${nextTitle} (importado)`; nextTitle = base; let suffix = 2;
+          while (titles.has(nextTitle.toLocaleLowerCase())) nextTitle = `${base} ${suffix++}`;
+        }
+        titles.add(nextTitle.toLocaleLowerCase());
+        const parentId = page.parent_id ? ids.get(page.parent_id) ?? null : null;
+        const created = await call<Page>("import_page", { id: page.id, title: nextTitle, parentId, content: page.content });
+        ids.set(page.id, created.id);
+        if (page.favorite) await call("set_page_favorite", { id: created.id, favorite: true });
+        if (page.cover) await setCover(created.id, page.cover);
+      }
+      setImportPages(null); await refresh(); notify(`Importadas ${incoming.length} páginas.`);
+    } catch (error) { notify(`Importação parcial. ${error instanceof Error ? error.message : "Tente novamente."}`); await refresh(); }
+  };
   const filtered = createMemo(() => { const q = query().trim().toLowerCase(); return q ? pages().filter((p) => `${p.title} ${p.content}`.toLowerCase().includes(q)) : pages(); });
   const tree = createMemo(() => {
     const all = filtered();
@@ -323,7 +386,7 @@ export default function App() {
 
   const saving = () => status() !== "Salvo";
   return <main class={`shell ${isDesktop ? "desktop" : ""} ${fullscreen() ? "fullscreen" : ""} ${!sidebar() ? "sidebar-hidden" : ""}`}>
-    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => void openTrash()}><span class="side-icon">⌑</span>Lixeira</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div></aside></Show>
+    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}>«</button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon">＋</span>Nova página</button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}>＋</button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><button class="side-item" onClick={toggleTheme} aria-pressed={theme() === "dark"}><span class="side-icon">{theme() === "dark" ? "☀" : "☾"}</span>{theme() === "dark" ? "Tema claro" : "Tema escuro"}</button><button class="side-item" onClick={() => void openTrash()}><span class="side-icon">⌑</span>Lixeira</button><button class="side-item" onClick={() => importInput.click()}><span class="side-icon">↑</span>Importar Markdown</button><Show when={active()}><button class="side-item" onClick={() => void exportCurrentPage()}><span class="side-icon">↓</span>Exportar página</button></Show><button class="side-item" onClick={() => void exportSpace()}><span class="side-icon">↓</span>Exportar espaço</button><button class="side-item" onClick={() => setPrefs(true)} title="Configurações (⌘,)"><span class="side-icon">⚙</span>Configurações</button></div><input ref={importInput} type="file" accept=".md,text/markdown,text/plain" multiple hidden onChange={(event) => void chooseMarkdown(event.currentTarget.files)}/></aside></Show>
     <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}>☰</button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"} fallback={<span class="save-status" aria-live="polite">{saving() ? status() : ""}</span>}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active() && mode() === "edit"}><button class="mode-toggle" title="Alternar modo de edição" aria-pressed={editorStyle() === "blocks"} onClick={toggleEditorStyle}>{editorStyle() === "blocks" ? "Markdown" : "Blocos"}</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
       <Show when={active()} fallback={<div class="empty"><div class="empty-inner"><Mascot size={88} lines class="empty-mascot"/><button class="ghost strong" onClick={() => void create()}>＋ Nova página <kbd>⌘N</kbd></button></div></div>}>
         <PageCover pageId={active()!.id}/><article class="editor"><input class="title-input" value={title()} onInput={(e) => { setTitle(e.currentTarget.value); scheduleSave(); }} placeholder="Sem título" aria-label="Título da página"/><Show when={mode() === "edit" && editorStyle() === "markdown" && slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><Show when={slashQuery()}><strong>Blocos · {slashQuery()}</strong></Show><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => { const meta = blockMeta(label, value); const prev = () => (i() > 0 ? blockMeta(...slashItems()[i() - 1]).group : ""); return <><Show when={!slashQuery() && prev() !== meta.group}><div class="slash-group">{meta.group}</div></Show><button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseMove={() => { if (st().index !== i()) setSlash({ ...st(), index: i() }); }} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span class="slash-icon" aria-hidden="true">{meta.icon}</span><span class="slash-label">{label}</span><Show when={meta.hint}><kbd>{meta.hint}</kbd></Show></button></>; }}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}>{editorStyle() === "blocks" ? <BlockEditor value={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onContextMenu={showEditorMenu} onError={notify}/> : <textarea ref={editorRef} class="content-input" onContextMenu={(e) => showEditorMenu(e, e.currentTarget)} onPaste={(e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { const files = [...(e.dataTransfer?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/>}</Show></article>
@@ -331,6 +394,7 @@ export default function App() {
     </section>
     <Show when={deleteId()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setDeleteId(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Mover para a lixeira?</h2><p>A página e suas subpáginas poderão ser restauradas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setDeleteId(null)}>Cancelar</button><button class="secondary" onClick={() => void remove()}>Mover</button></div></section></div></Show>
     <Show when={trashOpen()}><div class="modal-backdrop" role="presentation" onClick={(e) => { if (e.target === e.currentTarget) setTrashOpen(false); }}><section class="dialog trash-dialog" role="dialog" aria-modal="true" aria-labelledby="trash-title"><header><h2 id="trash-title">Lixeira</h2><button class="icon-button" aria-label="Fechar lixeira" onClick={() => setTrashOpen(false)}>×</button></header><Show when={trashPages().length > 0} fallback={<p>A lixeira está vazia.</p>}><div class="trash-list"><For each={trashPages()}>{(page) => <div class="trash-row"><span>{page.title || "Sem título"}</span><button class="secondary" onClick={() => void restore(page)}>Restaurar</button></div>}</For></div></Show></section></div></Show>
+    <Show when={importPages()}>{(incoming) => { const names = incoming().map((page) => page.title.trim().toLocaleLowerCase()); const conflicts = incoming().filter((page, index) => pages().some((existing) => existing.title.trim().toLocaleLowerCase() === names[index]) || names.indexOf(names[index]) !== index); return <div class="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setImportPages(null); }}><section class="dialog" role="dialog" aria-modal="true" aria-labelledby="import-title"><h2 id="import-title">Importar Markdown</h2><p>{incoming().length} página(s) encontrada(s). {conflicts.length ? `${conflicts.length} título(s) já existem e receberão “(importado)”.` : "Nenhum conflito de título."} Páginas existentes não serão substituídas.</p><div class="dialog-actions"><button class="secondary" onClick={() => setImportPages(null)}>Cancelar</button><button class="secondary" onClick={() => void confirmImport()}>Importar</button></div></section></div>; }}</Show>
     <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
     <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>

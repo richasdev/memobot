@@ -43,6 +43,42 @@ export function assetUrl(id: string): Promise<string | null> {
   return urls.get(id)!;
 }
 
+/** Replace local memo: references with portable data URLs for Markdown export. */
+export async function inlineAssets(markdown: string): Promise<string> {
+  const ids = [...new Set([...markdown.matchAll(/memo:([a-zA-Z0-9]+)/g)].map((match) => match[1]))];
+  let result = markdown;
+  for (const id of ids) {
+    const asset = await tx<Asset | undefined>("readonly", (store) => store.get(id));
+    if (!asset) continue;
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error("Não foi possível exportar um anexo."));
+      reader.readAsDataURL(asset.blob);
+    });
+    result = result.replaceAll(`memo:${id}`, data);
+  }
+  return result;
+}
+
+/** Restore portable data URLs into this device's local asset store. */
+export async function restoreMarkdownAssets(markdown: string): Promise<string> {
+  const pattern = /data:([\w.+/-]+);base64,([A-Za-z0-9+/=]+)/g;
+  const matches = [...markdown.matchAll(pattern)];
+  let result = markdown;
+  for (const match of matches) {
+    const dataUrl = match[0];
+    const blob = await (await fetch(dataUrl)).blob();
+    const before = markdown.slice(0, match.index ?? 0);
+    const nameMatch = before.match(/!?\[([^\]]*)\]\([^\n]*$/);
+    const name = nameMatch?.[1] || `arquivo.${match[1].split("/").pop() || "bin"}`;
+    const reference = await fileToMarkdown(new File([blob], name, { type: match[1] }));
+    const memoRef = reference.match(/\]\((memo:[^)]+)\)/)?.[1];
+    if (memoRef) result = result.replace(dataUrl, memoRef);
+  }
+  return result;
+}
+
 /** Liga as referências memo: renderizadas pelo Markdown aos arquivos guardados. */
 export function hydrateAssets(root: HTMLElement) {
   root.querySelectorAll<HTMLElement>("[data-asset]").forEach(async (el) => {

@@ -86,13 +86,33 @@ struct NotesSnapshot {
 fn create_page(
     title: String,
     parent_id: Option<String>,
+    content: Option<String>,
     state: tauri::State<'_, AppState>,
 ) -> Result<Page, String> {
     state
         .0
         .lock()
         .unwrap()
-        .create_page(&title, parent_id.as_deref(), "")
+        .create_page(
+            &title,
+            parent_id.as_deref(),
+            content.as_deref().unwrap_or(""),
+        )
+        .map_err(|e| e.to_string())
+}
+#[tauri::command]
+fn import_page(
+    id: String,
+    title: String,
+    parent_id: Option<String>,
+    content: String,
+    state: tauri::State<'_, AppState>,
+) -> Result<Page, String> {
+    state
+        .0
+        .lock()
+        .unwrap()
+        .import_page(&id, &title, parent_id.as_deref(), &content)
         .map_err(|e| e.to_string())
 }
 #[tauri::command]
@@ -198,6 +218,7 @@ fn main() {
             set_page_cover,
             sync_notes,
             create_page,
+            import_page,
             update_page,
             set_page_favorite,
             delete_page,

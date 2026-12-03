@@ -435,6 +435,39 @@ impl Store {
         Ok(page)
     }
 
+    pub fn import_page(
+        &self,
+        preferred_id: &str,
+        title: &str,
+        parent_id: Option<&str>,
+        content: &str,
+    ) -> Result<Page> {
+        let tx = self.write_transaction()?;
+        if let Some(parent) = parent_id {
+            self.require_page(parent)?;
+        }
+        let exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pages WHERE id=?1)",
+            [preferred_id],
+            |row| row.get(0),
+        )?;
+        let id = if exists {
+            uuid::Uuid::new_v4().to_string()
+        } else {
+            preferred_id.to_owned()
+        };
+        let page = tx.query_row(
+            "INSERT INTO pages(id,parent_id,title,content) VALUES (?1,?2,?3,?4)
+             RETURNING id,parent_id,title,content,updated_at,favorite,deleted_at",
+            params![id, parent_id, title, content],
+            row_page,
+        )?;
+        self.insert_search_row(&id, title, content)?;
+        self.replace_blocks(&id, &[], &markdown_to_blocks(content))?;
+        tx.commit()?;
+        Ok(page)
+    }
+
     pub fn update_page(
         &self,
         id: &str,
