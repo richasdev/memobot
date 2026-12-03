@@ -79,7 +79,11 @@ function highlight(text: string, language: string): string {
 
 export function BlockEditor(props: Props) {
   const [blocks, setBlocks] = createSignal(parse(props.value));
-  const [command, setCommand] = createSignal<{ id: string; index: number } | null>(null);
+  const [command, setCommand] = createSignal<{ id: string; index: number; query: string } | null>(null);
+  const commandItems = () => {
+    const q = command()?.query.trim().toLocaleLowerCase();
+    return q ? kinds.filter(([, label]) => label.toLocaleLowerCase().includes(q)) : kinds;
+  };
   const emit = (next: Block[]) => { setBlocks(next); props.onChange(serialize(next)); };
   createEffect(() => { const incoming = props.value; if (serialize(blocks()) !== incoming) setBlocks(parse(incoming)); });
   const change = (blockId: string, patch: Partial<Block>) => emit(blocks().map((block) => block.id === blockId ? { ...block, ...patch } : block));
@@ -122,14 +126,17 @@ export function BlockEditor(props: Props) {
       if (destination >= 0 && destination < blocks().length) { event.preventDefault(); move(block.id, blocks()[destination].id); }
       return;
     }
+    if (event.isComposing || event.key === "Process") return;
     if (command()?.id === block.id) {
       if (event.key === "Escape") { event.preventDefault(); setCommand(null); }
-      else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + kinds.length) % kinds.length } : old); }
-      else if (event.key === "Enter") { event.preventDefault(); change(block.id, { kind: kinds[command()!.index][0], text: "" }); setCommand(null); }
+      else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const count = commandItems().length; if (count) { const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + count) % count } : old); } }
+      else if (event.key === "Backspace") { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query.slice(0, -1), index: 0 } : old); }
+      else if (event.key === "Enter" || event.key === "Tab") { const selected = commandItems()[command()!.index]; if (selected) { event.preventDefault(); change(block.id, { kind: selected[0], text: "" }); setCommand(null); } }
+      else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query + event.key, index: 0 } : old); }
       return;
     }
     const target = event.currentTarget as HTMLTextAreaElement;
-    if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0 }); return; }
+    if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0, query: "" }); return; }
     if (event.key === " " && target.selectionStart === target.value.length) {
       const shortcutKinds: Record<string, Kind> = { "#": "heading1", "##": "heading2", "###": "heading3", "-": "bullet", "[]": "task", ">": "quote", "```": "code" };
       const kind = shortcutKinds[block.text];
@@ -137,7 +144,7 @@ export function BlockEditor(props: Props) {
     }
   };
   return <div class="block-editor" aria-label="Editor em blocos">
-    <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) event.preventDefault(); }} onDrop={(event) => { const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
+    <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
       <div class="block-controls">
         <button class="block-grip" draggable="true" aria-label="Mover bloco" title="Arraste para mover" onDragStart={(event) => { event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
         <select aria-label="Tipo de bloco" value={block.kind} onChange={(event) => change(block.id, { kind: event.currentTarget.value as Kind })}>{kinds.map(([kind, label]) => <option value={kind}>{label}</option>)}</select>
@@ -168,7 +175,7 @@ export function BlockEditor(props: Props) {
           <div class="block-image"><input value={block.title ?? ""} aria-label="Texto alternativo da imagem" placeholder="Descrição da imagem" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/><input value={block.text} aria-label="Endereço da imagem" placeholder="URL ou anexo" onInput={(event) => change(block.id, { text: event.currentTarget.value })}/></div>
         </Show>
       }><hr/></Show>
-      <Show when={command()?.id === block.id}><div class="block-command" role="listbox" aria-label="Inserir bloco"><For each={kinds}>{([kind, label], commandIndex) => <button role="option" aria-selected={command()?.index === commandIndex()} onMouseDown={(event) => event.preventDefault()} onClick={() => { change(block.id, { kind, text: "" }); setCommand(null); }}>{label}</button>}</For></div></Show>
+      <Show when={command()?.id === block.id}><div class="block-command" role="listbox" aria-label="Inserir bloco"><Show when={command()?.query}><div class="block-command-query">/ {command()?.query}</div></Show><For each={commandItems()}>{([kind, label], commandIndex) => <button role="option" aria-selected={command()?.index === commandIndex()} onMouseEnter={() => setCommand((old) => old ? { ...old, index: commandIndex() } : old)} onMouseDown={(event) => event.preventDefault()} onClick={() => { change(block.id, { kind, text: "" }); setCommand(null); }}>{label}</button>}</For><Show when={commandItems().length === 0}><div class="block-command-empty">Nenhum bloco</div></Show></div></Show>
     </div>}</For>
     <button class="block-new" onClick={() => add("paragraph")}>＋ Adicionar bloco</button>
   </div>;
