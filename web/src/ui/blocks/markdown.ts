@@ -18,6 +18,7 @@ export function inline(src: string): string {
   const stash: string[] = []; const keep = (html: string) => `\u0000${stash.push(html) - 1}\u0000`;
   let s = src
     .replace(/`([^`]+)`/g, (_, c) => keep(`<code>${esc(c)}</code>`))
+    .replace(/\[\[([^\]\n|]+)\|([a-zA-Z0-9-]+)\]\]/g, (_, label, id) => keep(`<a class="wiki-link" href="#" data-wiki-page="${attr(id)}">${esc(label)}</a>`))
     .replace(/(?<![\\$])\$([^\s$](?:[^$]*?[^\s$])?)\$(?![\p{L}\p{N}$])/gu, (_, tex) => keep(`<span class="math" data-tex="${attr(tex)}">${esc(tex)}</span>`))
     .replace(imageRe, (_, alt, url) => keep(`<img class="inline-img" ${assetAttr(url, "src")} alt="${attr(alt)}" loading="lazy"/>`))
     .replace(fileRe, (_, label, url) => keep(`<a class="file-chip" ${assetAttr(url, "href")} download="${attr(label)}">${esc(label)}</a>`))

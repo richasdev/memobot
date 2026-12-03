@@ -228,6 +228,21 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .reader blockquote{margin:0 0 .6em;padding:2px 0 2px 14px;border-left:3px solid var(--text)}
 .reader hr{margin:1em 0;border:0;border-top:1px solid var(--line)}
 .reader a{color:inherit;text-decoration:underline;text-underline-offset:2px;text-decoration-color:var(--faint)}
+.reader a.wiki-link{color:var(--text);font-weight:500;text-decoration-color:var(--muted);text-decoration-thickness:1px}
+.reader a.wiki-link:hover{background:var(--hover);text-decoration-color:var(--text)}
+.reader a.wiki-link.broken{color:var(--muted);text-decoration-style:dashed}
+.wiki-menu{position:fixed;z-index:80;width:min(320px,calc(100vw - 24px));max-height:260px;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 28px #0002}
+.wiki-menu>strong{display:block;padding:7px 9px;color:var(--muted);font-size:11px;font-weight:500}
+.wiki-menu button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
+.wiki-menu button>span{color:var(--muted)}
+.wiki-menu button:hover,.wiki-menu button.selected{background:var(--hover)}
+.wiki-empty{margin:4px;padding:8px;color:var(--muted);font-size:13px}
+.backlinks{width:100%;max-width:788px;margin:24px auto 0;padding:0 40px 40px}
+.backlinks h2{margin:0 0 8px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
+.backlinks button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
+.backlinks button:hover{background:var(--hover)}
+.backlinks button span{color:var(--muted)}
+.backlinks button:focus-visible,.wiki-menu button:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 .reader code{padding:.1em .35em;border-radius:4px;background:var(--hover);font:.85em var(--mono)}
 .reader pre.code{margin:0 0 .8em;padding:14px 16px;border-radius:6px;background:var(--side);overflow:auto;font:13px/1.55 var(--mono)}
 .reader pre.code code{padding:0;background:none}
