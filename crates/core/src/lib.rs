@@ -26,6 +26,16 @@ pub struct Page {
     pub updated_at: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct StoredBlock {
+    pub id: String,
+    pub page_id: String,
+    pub parent_id: Option<String>,
+    pub position: i64,
+    pub kind: String,
+    pub block: Block,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct PageCover {
     pub src: String,
@@ -263,6 +273,46 @@ impl Store {
             );
             INSERT OR IGNORE INTO schema_migrations(version) VALUES (3);",
         )?;
+        let has_block_model = |conn: &Connection| {
+            conn.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=4)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if has_block_model(&conn)? {
+            let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            if has_block_model(&tx)? {
+                tx.execute_batch(
+                    "CREATE TABLE IF NOT EXISTS blocks (
+                        id TEXT PRIMARY KEY,
+                        page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+                        parent_id TEXT REFERENCES blocks(id) ON DELETE CASCADE,
+                        position INTEGER NOT NULL,
+                        kind TEXT NOT NULL,
+                        data TEXT NOT NULL
+                    );
+                    CREATE INDEX IF NOT EXISTS blocks_page_order ON blocks(page_id,parent_id,position);
+                    INSERT INTO schema_migrations(version) VALUES (4);",
+                )?;
+                let mut stmt = tx.prepare("SELECT id,content FROM pages ORDER BY id")?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                let pages = rows.collect::<std::result::Result<Vec<_>, _>>()?;
+                drop(stmt);
+                for (page_id, content) in pages {
+                    let blocks = markdown_to_blocks(&content);
+                    for (position, block) in blocks.iter().enumerate() {
+                        tx.execute(
+                            "INSERT INTO blocks(id,page_id,parent_id,position,kind,data) VALUES (?1,?2,NULL,?3,?4,?5)",
+                            params![uuid::Uuid::new_v4().to_string(), page_id, position as i64, block_kind(block), serde_json::to_string(block).expect("serialize block")],
+                        )?;
+                    }
+                }
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
@@ -298,6 +348,7 @@ impl Store {
             row_page,
         )?;
         self.insert_search_row(&id, title, content)?;
+        self.replace_blocks(&id, &[], &markdown_to_blocks(content))?;
         tx.commit()?;
         Ok(page)
     }
@@ -347,6 +398,9 @@ impl Store {
         )?;
         if text_changed {
             self.replace_search_row(&old.id, new_title, new_content)?;
+            let existing = self.get_blocks(&old.id)?;
+            let next = markdown_to_blocks(new_content);
+            self.replace_blocks(&old.id, &existing, &next)?;
         }
         Ok(page)
     }
@@ -369,6 +423,101 @@ impl Store {
         tx.execute("WITH RECURSIVE descendants(id) AS (SELECT id FROM pages WHERE id=?1 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id) DELETE FROM pages_fts WHERE page_id IN (SELECT id FROM descendants)", [id])?;
         tx.execute("DELETE FROM pages WHERE id=?1", [id])?;
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn get_blocks(&self, page_id: &str) -> Result<Vec<StoredBlock>> {
+        self.require_page(page_id)?;
+        let mut stmt = self.conn.prepare(
+            "SELECT id,page_id,parent_id,position,kind,data FROM blocks WHERE page_id=?1 ORDER BY parent_id,position,id",
+        )?;
+        let rows = stmt.query_map([page_id], |row| {
+            let data: String = row.get(5)?;
+            let block = serde_json::from_str(&data).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    5,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?;
+            Ok(StoredBlock {
+                id: row.get(0)?,
+                page_id: row.get(1)?,
+                parent_id: row.get(2)?,
+                position: row.get(3)?,
+                kind: row.get(4)?,
+                block,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    fn replace_blocks(
+        &self,
+        page_id: &str,
+        existing: &[StoredBlock],
+        blocks: &[Block],
+    ) -> Result<()> {
+        let mut ids = vec![None; blocks.len()];
+        let mut used = vec![false; existing.len()];
+
+        // LCS on exact block values retains IDs across insertions and deletions.
+        let mut lcs = vec![vec![0usize; blocks.len() + 1]; existing.len() + 1];
+        for i in (0..existing.len()).rev() {
+            for j in (0..blocks.len()).rev() {
+                lcs[i][j] = if existing[i].block == blocks[j] {
+                    lcs[i + 1][j + 1] + 1
+                } else {
+                    lcs[i + 1][j].max(lcs[i][j + 1])
+                };
+            }
+        }
+        let (mut i, mut j) = (0, 0);
+        while i < existing.len() && j < blocks.len() {
+            if existing[i].block == blocks[j] {
+                ids[j] = Some(existing[i].id.clone());
+                used[i] = true;
+                i += 1;
+                j += 1;
+            } else if lcs[i + 1][j] >= lcs[i][j + 1] {
+                i += 1;
+            } else {
+                j += 1;
+            }
+        }
+
+        // If only the contents/types changed and the block count is unchanged,
+        // retain identities by position (including type conversion).
+        let unmatched_old = used.iter().filter(|value| !**value).count();
+        let unmatched_new = ids.iter().filter(|value| value.is_none()).count();
+        if unmatched_old == unmatched_new {
+            let mut old_index = 0;
+            for slot in &mut ids {
+                if slot.is_some() {
+                    continue;
+                }
+                while old_index < existing.len() && used[old_index] {
+                    old_index += 1;
+                }
+                if old_index < existing.len() {
+                    *slot = Some(existing[old_index].id.clone());
+                    used[old_index] = true;
+                    old_index += 1;
+                }
+            }
+        }
+
+        self.conn
+            .execute("DELETE FROM blocks WHERE page_id=?1", [page_id])?;
+        for (position, block) in blocks.iter().enumerate() {
+            let id = ids[position]
+                .clone()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            self.conn.execute(
+                "INSERT INTO blocks(id,page_id,parent_id,position,kind,data) VALUES (?1,?2,NULL,?3,?4,?5)",
+                params![id, page_id, position as i64, block_kind(block), serde_json::to_string(block).expect("serialize block")],
+            )?;
+        }
         Ok(())
     }
 
@@ -509,6 +658,19 @@ fn row_page(row: &rusqlite::Row<'_>) -> rusqlite::Result<Page> {
         content: row.get(3)?,
         updated_at: row.get(4)?,
     })
+}
+
+fn block_kind(block: &Block) -> &'static str {
+    match block {
+        Block::Paragraph(_) => "paragraph",
+        Block::Heading { .. } => "heading",
+        Block::Task { .. } => "task",
+        Block::BulletedList(_) => "bulleted_list",
+        Block::NumberedList { .. } => "numbered_list",
+        Block::Quote(_) => "quote",
+        Block::Code { .. } => "code",
+        Block::Divider => "divider",
+    }
 }
 
 #[cfg(test)]
