@@ -15,6 +15,7 @@ import { BlockEditor } from "./BlockEditor";
 import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage, type ImportedMarkdown } from "./markdownTransfer";
 import { restoreAllAssets } from "./editor/assets";
 import { QuickCapture } from "./QuickCapture";
+import { enter } from "./motion";
 import { loadTemplates, mergeTemplates, saveTemplates, type PageTemplate } from "./templates";
 
 const browserKey = "memobot.pages";
@@ -251,6 +252,15 @@ export default function App() {
     }
   };
   createEffect(() => { title(); active(); const el = document.querySelector<HTMLTextAreaElement>(".title-input"); if (el) fitTitle(el); });
+  // Animações suaves: a página entra com fade ao trocar de página ou entre Editar/Ler.
+  // Compara o id: salvar troca o objeto da página ativa e não deve animar nada.
+  let shownKey = "";
+  createEffect(() => {
+    const key = active() ? `${active()!.id}:${mode()}` : "";
+    if (key === shownKey) return;
+    const first = !shownKey; shownKey = key;
+    if (key && !first) requestAnimationFrame(() => enter(document.querySelector(".workspace .editor")));
+  });
   onMount(() => { const refit = () => { const el = document.querySelector<HTMLTextAreaElement>(".title-input"); if (el) fitTitle(el); }; addEventListener("resize", refit); onCleanup(() => removeEventListener("resize", refit)); });
   const flush = async () => {
     for (;;) {

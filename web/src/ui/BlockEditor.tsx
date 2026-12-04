@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal, on } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import "./BlockEditor.css";
 import { fileToMarkdown } from "./editor/assets";
+import { enter, fitText } from "./motion";
 
 type Kind = "paragraph" | "heading1" | "heading2" | "heading3" | "task" | "bullet" | "number" | "quote" | "toggle" | "callout" | "code" | "image" | "divider";
 type Block = { id: string; kind: Kind; text: string; title?: string; language?: string; checked?: boolean };
@@ -84,7 +85,7 @@ function highlight(text: string, language: string): string {
 }
 
 /** Ajusta a altura ao conteúdo já ao montar (antes só acontecia ao digitar, e textos longos abriam cortados). */
-const fitHeight = (el: HTMLTextAreaElement) => requestAnimationFrame(() => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; });
+const fitHeight = (el: HTMLTextAreaElement) => requestAnimationFrame(() => fitText(el));
 
 export function BlockEditor(props: Props) {
   /* Store com reconcile por id: editar um bloco atualiza só aquele campo, sem recriar a lista (antes cada tecla
@@ -115,7 +116,9 @@ export function BlockEditor(props: Props) {
     const next = [...blocks()]; const index = afterId ? next.findIndex((block) => block.id === afterId) + 1 : next.length;
     next.splice(index, 0, { id: id(), kind, text: "", ...(kind === "code" ? { language: "" } : {}), ...(kind === "toggle" ? { title: "Detalhes" } : {}) });
     emit(next); setCommand(null);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>(`.block-row[data-block-id="${next[index].id}"] textarea`)?.focus());
+    const row = () => document.querySelector<HTMLElement>(`.block-row[data-block-id="${next[index].id}"]`);
+    enter(row(), -4, 160);
+    requestAnimationFrame(() => row()?.querySelector("textarea")?.focus());
   };
   const remove = (blockId: string) => { const next = blocks().filter((block) => block.id !== blockId); emit(next.length ? next : [{ id: id(), kind: "paragraph", text: "" }]); };
   const applyContextValue = (blockId: string, value: string) => {
@@ -175,6 +178,7 @@ export function BlockEditor(props: Props) {
         const freshField = fieldOf(fresh.id);
         if (previousField) fitHeight(previousField);
         if (freshField) fitHeight(freshField);
+        enter(freshField?.closest(".block-row"), -4, 160);
         focusAt(fresh.id, 0);
         return;
       }
@@ -220,7 +224,7 @@ export function BlockEditor(props: Props) {
             <Show when={block.kind === "code"} fallback={
               <div class="block-text-wrap" classList={{ [`is-${block.kind}`]: true }}>
                 <Show when={block.kind === "task"}><input type="checkbox" aria-label="Concluir tarefa" checked={block.checked} onChange={(event) => change(block.id, { checked: event.currentTarget.checked })}/></Show>
-                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
+                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; fitText(input); change(block.id, { text: input.value }); }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
               </div>
             }>
               <div class="block-code">
