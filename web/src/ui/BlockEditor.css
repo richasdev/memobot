@@ -10,6 +10,8 @@
 .block-text-wrap{display:flex;align-items:flex-start;gap:10px;min-height:32px}
 .block-text-wrap textarea,.block-callout textarea{display:block;flex:1;width:100%;min-height:30px;padding:2px 0;resize:none;overflow:hidden;border:0;outline:0;background:transparent;color:var(--text);font:inherit;line-height:inherit}
 .block-text-wrap textarea::placeholder,.block-callout textarea::placeholder{color:var(--faint)}
+/* Dica só no bloco em foco: a página vazia mostra apenas o título, como no Notion. */
+.block-text-wrap textarea:not(:focus)::placeholder{color:transparent}
 .block-text-wrap.is-heading1 textarea{font-size:1.75em;font-weight:650;line-height:1.3}
 .block-text-wrap.is-heading2 textarea{font-size:1.4em;font-weight:620;line-height:1.35}
 .block-text-wrap.is-heading3 textarea{font-size:1.17em;font-weight:600;line-height:1.45}
@@ -36,6 +38,7 @@
 .syntax-keyword{color:#7355a5;font-weight:600}.syntax-string{color:#71814a}.syntax-comment{color:var(--muted)}.syntax-number{color:#b06b32}
 :root[data-theme="dark"] .syntax-keyword{color:#c2a3ff}:root[data-theme="dark"] .syntax-string{color:#c3d791}:root[data-theme="dark"] .syntax-number{color:#f1b77d}
 .block-row>hr{height:1px;border:0;background:var(--line);margin:14px 0}
+.block-tail{min-height:30vh;cursor:text}
 .block-new{margin:7px 0 0;padding:6px 9px;border:1px solid var(--line);border-radius:5px;color:var(--muted);background:transparent;font:inherit;font-size:13px;cursor:pointer;opacity:.75}
 .block-new:hover{background:var(--hover);color:var(--text);opacity:1}
 .block-command{position:absolute;z-index:30;left:0;top:34px;display:flex;flex-direction:column;max-height:270px;min-width:180px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:7px;background:var(--bg);box-shadow:0 8px 28px #0002}

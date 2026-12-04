@@ -93,6 +93,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 
 .editor{position:relative;width:100%;max-width:788px;margin:0 auto;padding:12vh 40px 30vh}
 .title-input{width:100%;border:0;outline:0;padding:0;background:transparent;color:var(--text);font-size:40px;font-weight:700;line-height:1.2;letter-spacing:-.01em}
+.title-input{display:block;resize:none;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:6px}
 .title-input::placeholder{color:var(--faint)}
 .content-input{display:block;width:100%;min-height:55vh;margin-top:18px;padding:0;resize:none;overflow:hidden;border:0;outline:0;background:transparent;color:var(--text);font-size:16px;line-height:1.6}
 .content-input::placeholder{color:var(--faint)}
