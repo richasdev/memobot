@@ -1,57 +1,117 @@
-# Memobot
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+    <img src="docs/assets/banner-light.png" alt="Memobot — calm, local-first notes for macOS that Claude can read and write" width="100%">
+  </picture>
+</p>
 
-Memobot is a local-first notes app for macOS, built with Tauri 2, SolidJS and SQLite. The desktop app and the standalone MCP server share the same Rust core and database. Notes stay on the Mac. Notes, search and editing work offline; AI providers that use a remote API require internet. Local models can run through Ollama or LM Studio on your computer.
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#use-it-with-claude-mcp">Claude MCP</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#privacy">Privacy</a> ·
+  <a href="#development">Development</a>
+</p>
 
-> Current status: early notes MVP. Nested pages, the block editor, local search, autosave, SQLite persistence, and the notes MCP tools are in place. Databases and multi-device sync are not included.
+<p align="center">
+  <img alt="macOS 12+" src="https://img.shields.io/badge/macOS-12%2B-111111?logo=apple&logoColor=white">
+  <img alt="Tauri 2" src="https://img.shields.io/badge/Tauri-2-111111?logo=tauri&logoColor=white">
+  <img alt="SolidJS" src="https://img.shields.io/badge/SolidJS-111111?logo=solid&logoColor=white">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-111111?logo=sqlite&logoColor=white">
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-111111">
+</p>
 
-## Requirements
+Memobot is a notes app for people who just want to open a page and write. Every page has one title, then plain text that you can turn into lists, tasks, quotes or code when you need them. Your notes live in a SQLite file on your Mac, so nothing waits on a server.
 
-- macOS 12 or later, Xcode Command Line Tools, Rust, Node.js 20+
-- `npm install`
+The same Rust core powers the desktop app and a standalone **MCP server**, so Claude (or any MCP client) can search, read and update the exact same notes you see on screen.
 
-## Run
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/editor-dark.png">
+    <img src="docs/assets/editor-light.png" alt="The Memobot editor: a page with a cover, one title, a heading, a bullet list and tasks, next to a sidebar of nested pages" width="100%">
+  </picture>
+</p>
+
+> [!NOTE]
+> Memobot is an early MVP. Nested pages, the block editor, local search, quiet autosave, SQLite persistence and the MCP tools work today. Multi-device sync and databases are not included yet. The interface is currently in Brazilian Portuguese.
+
+## Features
+
+**Write first, format later.** A new page shows only its title. Press <kbd>Enter</kbd> and start typing. Type `/` for blocks, or use Markdown shortcuts: `## ` for a subtitle, `- ` for a list, `[] ` for a task, `> ` for a quote.
+
+**Keyboard that behaves like you expect.** <kbd>Enter</kbd> splits a block and continues lists, <kbd>Backspace</kbd> at the start of a block undoes its type and then merges it with the one above, and the arrow keys move between blocks and up to the title.
+
+**Plain Markdown underneath.** Every page is stored as Markdown. Switch any page between the block editor and a raw Markdown view, and import or export `.md` files.
+
+**Live tables, charts and math.** Reading mode renders GFM tables with formulas such as `=B1*C1` or `=sum(D1:D3)`, chart blocks (line, bar, area, pie, donut) and KaTeX math.
+
+<p align="center">
+  <img src="docs/assets/reader.png" alt="Reading mode showing a budget table whose totals are calculated from formulas, and a line chart drawn from a chart block" width="100%">
+</p>
+
+**Organized without effort.** Nest pages in the sidebar and drag them around, pin favorites, add a cover, start from templates, and restore deleted pages from the trash or older versions from the page history.
+
+**Quiet autosave.** Changes are written in the background after a short pause and before you switch pages or close the app. <kbd>⌘</kbd><kbd>S</kbd> saves right away.
+
+**AI that you choose.** Ask the built-in assistant (<kbd>⌘</kbd><kbd>J</kbd>) about the current page using OpenAI, Anthropic, Google, OpenRouter, Groq or Mistral with your own key, or keep everything on your Mac with Ollama or LM Studio.
+
+### Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| <kbd>⌘</kbd><kbd>N</kbd> | New page |
+| <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> | New page from a template |
+| <kbd>⌘</kbd><kbd>K</kbd> | Search pages |
+| <kbd>⌘</kbd><kbd>E</kbd> | Switch between editing and reading |
+| <kbd>⌘</kbd><kbd>\</kbd> | Show or hide the sidebar |
+| <kbd>⌘</kbd><kbd>J</kbd> | Open the assistant |
+| <kbd>⌘</kbd><kbd>S</kbd> | Save now |
+
+## Quick start
+
+You need macOS 12 or later, Xcode Command Line Tools, Rust and Node.js 20+.
 
 ```sh
+git clone https://github.com/richasdev/memobot.git
+cd memobot
 npm install
 npm run tauri dev
 ```
 
-For the browser-only UI (uses localStorage as a mock store):
+Prefer to try the interface without Rust? `npm run dev` runs it in the browser and keeps notes in that browser's `localStorage`.
+
+### Build the app
 
 ```sh
-npm run dev
-```
-
-Create a release bundle for the current architecture:
-
-```sh
+# Current architecture
 npm run tauri build
-```
 
-Create a universal Apple Silicon + Intel bundle (install both Rust targets first):
-
-```sh
+# Universal build for Apple Silicon and Intel
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 npm run build:universal
 ```
 
-The Tauri bundle targets `.app` and `.dmg`. Signed and notarized distribution requires an Apple Developer ID certificate and Apple notarization credentials. Gatekeeper may warn when launching an unsigned personal build.
+The bundle targets `.app` and `.dmg`. Personal builds are unsigned, so Gatekeeper may warn the first time you open one. Signed and notarized distribution needs an Apple Developer ID certificate and notarization credentials.
 
-## Data
+## Use it with Claude (MCP)
 
-On macOS, the app and MCP server both use `~/Library/Application Support/Memobot/memobot.db`. SQLite WAL mode is enabled. On other systems the app falls back to Tauri's application-data directory; the MCP process uses the platform data directory. `MEMOBOT_DB_PATH` can override the MCP path.
+The MCP server uses the Rust [`rmcp`](https://github.com/modelcontextprotocol/rust-sdk) SDK and the same page model and SQLite database as the app (`crates/core`). Its tools list, read, search, create, append to, replace, update and delete pages.
 
-## Claude MCP
+```mermaid
+flowchart LR
+  App["Memobot app<br/>(Tauri + SolidJS)"] --> Core["crates/core<br/>(Rust)"]
+  MCP["memobot-mcp<br/>(stdio server)"] --> Core
+  Core --> DB[("memobot.db<br/>SQLite · WAL")]
+  Claude["Claude Desktop,<br/>Claude Code or any MCP client"] <--> MCP
+```
 
-The server uses the Rust `rmcp` SDK so MCP and Tauri use the same SQLite and page model from `crates/core`.
-
-Build the stdio executable:
+Build the server:
 
 ```sh
 cargo build --release -p memobot-mcp
 ```
 
-Add it to `claude_desktop_config.json` (replace the path with the absolute path on your Mac):
+Add it to `claude_desktop_config.json`, replacing the path with the absolute path on your Mac:
 
 ```json
 {
@@ -64,21 +124,27 @@ Add it to `claude_desktop_config.json` (replace the path with the absolute path 
 }
 ```
 
-Or register it from a terminal:
+Or register it with Claude Code:
 
 ```sh
 claude mcp add memobot -- /absolute/path/to/memobot/target/release/memobot-mcp
 ```
 
-The tools cover listing, reading, searching, creating, appending to, replacing, updating, and deleting pages. Logs and diagnostics go to stderr; stdout is reserved for MCP messages. `MEMOBOT_DB_PATH` is recommended in the CLI form too, so the server opens the same database as the app.
+Set `MEMOBOT_DB_PATH` in the CLI form too, so the server opens the same database as the app. Logs and diagnostics go to stderr; stdout is reserved for MCP messages.
 
-## Editor
+## Where your notes live
 
-- `Cmd+N`: create a page; `Cmd+K`: search; `Cmd+\`: toggle the sidebar.
-- Notes are plain Markdown. The edit area supports Japanese and Portuguese input through the native browser text area and stores pasted text as plain text.
-- Changes autosave after a short pause; `Cmd+S` saves immediately.
+On macOS, the app and the MCP server share `~/Library/Application Support/Memobot/memobot.db`, with SQLite WAL mode enabled. On other systems the app falls back to Tauri's application-data directory and the MCP process uses the platform data directory. `MEMOBOT_DB_PATH` overrides the path used by the MCP server.
 
-## Development checks
+## Privacy
+
+Memobot has no account, no server of its own, no analytics and no telemetry. Notes, search and editing work offline.
+
+- The native app keeps your notes in its local SQLite database. The browser preview keeps them in that browser's `localStorage`.
+- Remote AI providers receive your message and, only when you enable it, the current page. They need an internet connection.
+- Local providers (Ollama, LM Studio) only talk to the endpoint you configure on your machine.
+
+## Development
 
 ```sh
 cargo fmt --check
@@ -87,6 +153,8 @@ cargo test --workspace
 npm run build
 ```
 
-## Privacy
+The project is a Cargo workspace (`crates/core`, `crates/mcp`, `src-tauri`) plus the SolidJS front end in `web/`. Contributions are welcome: open an issue or a pull request in English.
 
-The app has no account, network server, analytics, or telemetry. The browser-only preview stores data in that browser's localStorage; the native app stores it in its local SQLite database. Remote AI providers receive the message and, only when enabled, the current page context. Local providers use the configured local endpoint.
+## License
+
+MIT, as declared in `Cargo.toml`.
