@@ -37,11 +37,18 @@ const sizes: Record<SizePref, string> = { small: "14px", default: "16px", large:
 const widths: Record<WidthPref, string> = { normal: "708px", wide: "900px", full: "100%" };
 const leading: Record<DensityPref, string> = { compact: "1.45", default: "1.6", relaxed: "1.8" };
 
+let fadeTimer: ReturnType<typeof setTimeout> | undefined;
 function apply(s: Settings) {
   const root = document.documentElement;
-  root.dataset.theme = s.theme === "system" ? (media?.matches ? "dark" : "light") : s.theme;
-  root.dataset.font = s.font;
   root.dataset.motion = s.reduceMotion ? "reduce" : "full";
+  const theme = s.theme === "system" ? (media?.matches ? "dark" : "light") : s.theme;
+  // Troca de tema com crossfade curto das cores (ver motion.css); sem efeito na primeira aplicação.
+  if (root.dataset.theme && root.dataset.theme !== theme && !s.reduceMotion) {
+    root.classList.add("theme-fading"); clearTimeout(fadeTimer);
+    fadeTimer = setTimeout(() => root.classList.remove("theme-fading"), 320);
+  }
+  root.dataset.theme = theme;
+  root.dataset.font = s.font;
   root.dataset.sidebarFont = s.sidebarFont ? "page" : "ui";
   root.style.setProperty("--page-size", sizes[s.size]);
   root.style.setProperty("--page-width", widths[s.width]);

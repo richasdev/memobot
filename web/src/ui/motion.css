@@ -1,0 +1,45 @@
+/* Animações suaves. Só valem com a opção ligada (data-motion="full") e sem "Reduzir movimento" no sistema.
+   Usam as propriedades translate/scale (não transform) para não brigar com posicionamentos existentes. */
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-motion="full"] {
+    --motion-ease: cubic-bezier(.2,.7,.2,1);
+  }
+
+  /* Menus e popovers: surgem com fade e um pequeno deslocamento. */
+  :root[data-motion="full"] :is(.slash-menu,.block-command,.wiki-menu,.template-menu,.ctx-main,.ctx-sub,.cover-picker) {
+    animation: mb-pop .14s var(--motion-ease) both;
+    transform-origin: top left;
+  }
+  :root[data-motion="full"] .modal-backdrop { animation: mb-fade .16s ease-out both; }
+  :root[data-motion="full"] .modal-backdrop > :is(.dialog,.settings) { animation: mb-rise .2s var(--motion-ease) both; }
+  :root[data-motion="full"] .toast { animation: mb-toast .22s var(--motion-ease) both; }
+
+  /* Barra lateral ao expandir. */
+  :root[data-motion="full"] .sidebar { animation: mb-slide .2s var(--motion-ease) both; }
+
+  /* Bloco de texto encolhendo ao perder uma linha (crescer é imediato; ver motion.ts → fitText). */
+  :root[data-motion="full"] .block-text-wrap textarea,
+  :root[data-motion="full"] .block-callout textarea { transition: height .14s var(--motion-ease); }
+
+  /* Hover macio na árvore de páginas e itens da lateral. */
+  :root[data-motion="full"] :is(.page-row,.side-item,.favorite-link,.ctx-item,.slash-menu button,.block-command button) {
+    transition: background-color .12s ease, color .12s ease;
+  }
+
+  /* Troca de tema: cores fazem um crossfade curto (classe aplicada por settings/store.ts). */
+  :root[data-motion="full"].theme-fading,
+  :root[data-motion="full"].theme-fading * {
+    transition: background-color .28s ease, color .28s ease, border-color .28s ease, fill .28s ease, stroke .28s ease, box-shadow .28s ease !important;
+  }
+}
+
+@keyframes mb-pop { from { opacity: 0; translate: 0 -4px; scale: .98; } }
+@keyframes mb-fade { from { opacity: 0; } }
+@keyframes mb-rise { from { opacity: 0; translate: 0 8px; scale: .985; } }
+@keyframes mb-toast { from { opacity: 0; translate: 0 8px; } }
+@keyframes mb-slide { from { opacity: 0; translate: -10px 0; } }
+
+/* Sistema com "Reduzir movimento": nada de animação, mesmo com a opção ligada. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
