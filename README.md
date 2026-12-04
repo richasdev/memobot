@@ -51,7 +51,7 @@ The same Rust core powers the desktop app and a standalone **MCP server**, so Cl
 
 **Organized without effort.** Nest pages in the sidebar and drag them around, pin favorites, add a cover, start from templates, and restore deleted pages from the trash or older versions from the page history.
 
-**Quiet autosave.** Changes are written in the background after a short pause and before you switch pages or close the app. <kbd>⌘</kbd><kbd>S</kbd> saves right away.
+**Quiet autosave.** Changes are written in the background after a short pause and before you switch pages or close the app. In the Markdown view, <kbd>⌘</kbd><kbd>S</kbd> also saves right away.
 
 **AI that you choose.** Ask the built-in assistant (<kbd>⌘</kbd><kbd>J</kbd>) about the current page using OpenAI, Anthropic, Google, OpenRouter, Groq or Mistral with your own key, or keep everything on your Mac with Ollama or LM Studio.
 
@@ -63,9 +63,9 @@ The same Rust core powers the desktop app and a standalone **MCP server**, so Cl
 | <kbd>⌘</kbd><kbd>⇧</kbd><kbd>N</kbd> | New page from a template |
 | <kbd>⌘</kbd><kbd>K</kbd> | Search pages |
 | <kbd>⌘</kbd><kbd>E</kbd> | Switch between editing and reading |
-| <kbd>⌘</kbd><kbd>\</kbd> | Show or hide the sidebar |
+| <kbd>⌘</kbd><kbd>&#92;</kbd> | Show or hide the sidebar |
 | <kbd>⌘</kbd><kbd>J</kbd> | Open the assistant |
-| <kbd>⌘</kbd><kbd>S</kbd> | Save now |
+| <kbd>⌘</kbd><kbd>S</kbd> | Save now (Markdown view) |
 
 ## Quick start
 
@@ -117,8 +117,7 @@ Add it to `claude_desktop_config.json`, replacing the path with the absolute pat
 {
   "mcpServers": {
     "memobot": {
-      "command": "/absolute/path/to/memobot/target/release/memobot-mcp",
-      "env": { "MEMOBOT_DB_PATH": "/Users/you/Library/Application Support/Memobot/memobot.db" }
+      "command": "/absolute/path/to/memobot/target/release/memobot-mcp"
     }
   }
 }
@@ -130,18 +129,24 @@ Or register it with Claude Code:
 claude mcp add memobot -- /absolute/path/to/memobot/target/release/memobot-mcp
 ```
 
-Set `MEMOBOT_DB_PATH` in the CLI form too, so the server opens the same database as the app. Logs and diagnostics go to stderr; stdout is reserved for MCP messages.
+On macOS both the app and the server use the default database, so no extra setup is needed. To use a **custom database**, set `MEMOBOT_DB_PATH` to the same file for both processes: in the app's environment, and in the server's, through `"env": { "MEMOBOT_DB_PATH": "/path/to/memobot.db" }` in the JSON config or with Claude Code:
+
+```sh
+claude mcp add memobot --env MEMOBOT_DB_PATH=/path/to/memobot.db -- /absolute/path/to/memobot/target/release/memobot-mcp
+```
+
+Logs and diagnostics go to stderr; stdout is reserved for MCP messages.
 
 ## Where your notes live
 
-On macOS, the app and the MCP server share `~/Library/Application Support/Memobot/memobot.db`, with SQLite WAL mode enabled. On other systems the app falls back to Tauri's application-data directory and the MCP process uses the platform data directory. `MEMOBOT_DB_PATH` overrides the path used by the MCP server.
+On macOS, the app and the MCP server share `~/Library/Application Support/Memobot/memobot.db`, with SQLite WAL mode enabled. On other systems the app falls back to Tauri's application-data directory and the MCP process uses the platform data directory. `MEMOBOT_DB_PATH` overrides the path in either process; set it to the same file in both so they share one database.
 
 ## Privacy
 
 Memobot has no account, no server of its own, no analytics and no telemetry. Notes, search and editing work offline.
 
 - The native app keeps your notes in its local SQLite database. The browser preview keeps them in that browser's `localStorage`.
-- Remote AI providers receive your message and, only when you enable it, the current page. They need an internet connection.
+- Remote AI providers receive your message together with the recent conversation history, and the current page only when you choose to attach it. They need an internet connection.
 - Local providers (Ollama, LM Studio) only talk to the endpoint you configure on your machine.
 
 ## Development
