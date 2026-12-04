@@ -17,7 +17,7 @@
   /* Barra lateral ao expandir. */
   :root[data-motion="full"] .sidebar { animation: mb-slide .2s var(--motion-ease) both; }
 
-  /* Bloco de texto crescendo/encolhendo ao quebrar linha (altura definida em motion.ts → fitText). */
+  /* Bloco de texto encolhendo ao perder uma linha (crescer é imediato; ver motion.ts → fitText). */
   :root[data-motion="full"] .block-text-wrap textarea,
   :root[data-motion="full"] .block-callout textarea { transition: height .14s var(--motion-ease); }
 

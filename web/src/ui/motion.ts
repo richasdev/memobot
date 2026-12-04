@@ -13,8 +13,9 @@ export function enter(el: Element | null | undefined, rise = 6, duration = 220) 
   el.animate([{ opacity: 0, transform: `translateY(${rise}px)` }, { opacity: 1, transform: "none" }], { duration, easing: ease });
 }
 
-/** Ajusta a altura do textarea ao conteúdo. Ao digitar, a altura cresce/encolhe com transição (CSS)
- *  em vez de pular; a rolagem interna fica travada no topo para o texto não tremer durante a transição. */
+/** Ajusta a altura do textarea ao conteúdo. Ao ganhar linha, cresce na hora: a linha nova aparece inteira
+ *  já no primeiro quadro (crescer com transição cortava a linha). Ao perder linha, encolhe com transição (CSS),
+ *  o que não esconde texto; a rolagem interna fica no topo para o texto não tremer. */
 export function fitText(el: HTMLTextAreaElement) {
   const previous = el.style.height;
   if (!previous || !motionOn()) { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; return; }
@@ -22,17 +23,10 @@ export function fitText(el: HTMLTextAreaElement) {
   el.style.transition = "none";
   el.style.height = "auto";
   const to = el.scrollHeight;
+  if (to >= from - 0.5) { el.style.height = `${to}px`; void el.offsetHeight; el.style.transition = ""; return; }
   el.style.height = `${from}px`;
   void el.offsetHeight;
   el.style.transition = "";
-  if (Math.abs(to - from) < 1) return;
-  el.dataset.growing = "";
   el.scrollTop = 0;
   el.style.height = `${to}px`;
-  if (!el.dataset.motionBound) {
-    el.dataset.motionBound = "";
-    el.addEventListener("scroll", () => { if (el.dataset.growing !== undefined) el.scrollTop = 0; });
-    el.addEventListener("transitionend", () => { delete el.dataset.growing; });
-    el.addEventListener("transitioncancel", () => { delete el.dataset.growing; });
-  }
 }
