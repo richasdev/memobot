@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { Page } from "./types";
 
 /** Árvore de páginas no estilo Notion: ícone vira seta ao passar o mouse,
@@ -31,7 +31,13 @@ export function FileTree(props: TreeProps) {
   const persist = (next: Set<string>) => { setCollapsed(next); localStorage.setItem(collapsedKey, JSON.stringify([...next])); };
   const isOpen = (id: string) => props.filtering || !collapsed().has(id);
   const visiblePages = () => [...props.pages.values()].flat();
+  /* As linhas são indexadas pelo id, não pelo objeto: salvar cria um objeto novo para a página editada e,
+     indexando por objeto, a linha dela era destruída e recriada a cada salvamento (piscava na barra lateral). */
+  const byId = createMemo(() => new Map(visiblePages().map((page) => [page.id, page])));
+  const idsOf = (list: Page[] | undefined) => (list ?? []).map((page) => page.id);
   const favorites = () => visiblePages().filter((page) => page.favorite);
+  const favoriteIds = createMemo(() => idsOf(favorites()), undefined, { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
+  const rootIds = createMemo(() => idsOf(props.pages.get(null)), undefined, { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
   const toggle = (id: string, open?: boolean) => { const next = new Set(collapsed()); if (open ?? !isOpen(id)) next.delete(id); else next.add(id); persist(next); };
 
   // Abre os ancestrais da página ativa, para ela sempre aparecer na árvore.
@@ -76,38 +82,41 @@ export function FileTree(props: TreeProps) {
     }
   };
 
-  const Row = (rowProps: { page: Page; depth: number }) => {
-    const children = () => props.pages.get(rowProps.page.id) ?? [];
+  const Row = (rowProps: { id: string; depth: number }) => {
+    let last: Page | undefined;
+    const page = () => (last = byId().get(rowProps.id) ?? last)!;
+    const childIds = createMemo(() => idsOf(props.pages.get(rowProps.id)), undefined, { equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]) });
+    const children = () => childIds();
     const hasKids = () => children().length > 0;
-    const open = () => isOpen(rowProps.page.id);
+    const open = () => isOpen(rowProps.id);
     return <div class="tree-node" role="none">
       <div
         class="page-row"
-        classList={{ active: props.activeId === rowProps.page.id, dragging: dragId() === rowProps.page.id, "drop-into": dropTarget() === rowProps.page.id }}
+        classList={{ active: props.activeId === rowProps.id, dragging: dragId() === rowProps.id, "drop-into": dropTarget() === rowProps.id }}
         style={{ "padding-left": `${rowProps.depth * 14}px` }}
         draggable={!props.filtering}
-        onDragStart={(e) => { setDragId(rowProps.page.id); e.dataTransfer?.setData("text/plain", rowProps.page.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
+        onDragStart={(e) => { setDragId(rowProps.id); e.dataTransfer?.setData("text/plain", rowProps.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = "move"; }}
         onDragEnd={() => { setDragId(null); setDropTarget(null); }}
-        onDragOver={(e) => { if (!canDrop(rowProps.page.id)) return; e.preventDefault(); e.stopPropagation(); setDropTarget(rowProps.page.id); }}
-        onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropTarget((t) => (t === rowProps.page.id ? null : t)); }}
-        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(rowProps.page.id); }}
+        onDragOver={(e) => { if (!canDrop(rowProps.id)) return; e.preventDefault(); e.stopPropagation(); setDropTarget(rowProps.id); }}
+        onDragLeave={(e) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropTarget((t) => (t === rowProps.id ? null : t)); }}
+        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); drop(rowProps.id); }}
       >
-        <button class="tree-toggle" classList={{ "has-kids": hasKids() }} tabIndex={-1} aria-hidden="true" onClick={() => (hasKids() ? toggle(rowProps.page.id) : props.choose(rowProps.page))}>
+        <button class="tree-toggle" classList={{ "has-kids": hasKids() }} tabIndex={-1} aria-hidden="true" onClick={() => (hasKids() ? toggle(rowProps.id) : props.choose(page()))}>
           <span class="tree-icon"><PageIcon/></span>
           <Show when={hasKids()}><span class="tree-arrow"><Caret open={open()}/></span></Show>
         </button>
-        <button class="page-link" data-id={rowProps.page.id} role="treeitem" aria-level={rowProps.depth + 1} aria-expanded={hasKids() ? open() : undefined} aria-selected={props.activeId === rowProps.page.id} onClick={() => props.choose(rowProps.page)}>
-          <span class="page-title" classList={{ untitled: !rowProps.page.title }}>{rowProps.page.title || "Sem título"}</span>
+        <button class="page-link" data-id={rowProps.id} role="treeitem" aria-level={rowProps.depth + 1} aria-expanded={hasKids() ? open() : undefined} aria-selected={props.activeId === rowProps.id} onClick={() => props.choose(page())}>
+          <span class="page-title" classList={{ untitled: !page().title }}>{page().title || "Sem título"}</span>
         </button>
         <div class="row-actions">
-          <button title={rowProps.page.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-label={rowProps.page.favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-pressed={!!rowProps.page.favorite} onClick={() => props.setFavorite(rowProps.page.id, !rowProps.page.favorite)}>{rowProps.page.favorite ? "★" : "☆"}</button>
-          <button title="Excluir" aria-label="Excluir página" onClick={() => props.remove(rowProps.page.id)}><TrashIcon/></button>
-          <button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => { toggle(rowProps.page.id, true); props.add(rowProps.page.id); }}>＋</button>
+          <button title={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-label={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-pressed={!!page().favorite} onClick={() => props.setFavorite(rowProps.id, !page().favorite)}>{page().favorite ? "★" : "☆"}</button>
+          <button title="Excluir" aria-label="Excluir página" onClick={() => props.remove(rowProps.id)}><TrashIcon/></button>
+          <button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => { toggle(rowProps.id, true); props.add(rowProps.id); }}>＋</button>
         </div>
       </div>
       <Show when={hasKids() && open()}>
         <div class="tree-children" role="group" style={{ "--guide": `${rowProps.depth * 14 + 13}px` }}>
-          <For each={children()}>{(child) => <Row page={child} depth={rowProps.depth + 1}/>}</For>
+          <For each={childIds()}>{(child) => <Row id={child} depth={rowProps.depth + 1}/>}</For>
         </div>
       </Show>
     </div>;
@@ -127,10 +136,10 @@ export function FileTree(props: TreeProps) {
     <Show when={favorites().length > 0}>
       <section class="favorite-section" aria-label="Favoritos">
         <div class="favorite-caption">Favoritos</div>
-        <For each={favorites()}>{(page) => <button class="favorite-link" classList={{ active: props.activeId === page.id }} aria-current={props.activeId === page.id ? "page" : undefined} onClick={() => props.choose(page)}><span aria-hidden="true">★</span><span class="favorite-title">{page.title || "Sem título"}</span></button>}</For>
+        <For each={favoriteIds()}>{(id) => { const page = () => byId().get(id); return <button class="favorite-link" classList={{ active: props.activeId === id }} aria-current={props.activeId === id ? "page" : undefined} onClick={() => { const p = page(); if (p) props.choose(p); }}><span aria-hidden="true">★</span><span class="favorite-title">{page()?.title || "Sem título"}</span></button>; }}</For>
       </section>
     </Show>
-    <For each={props.pages.get(null) ?? []} fallback={<p class="nav-empty">{props.filtering ? "Nada encontrado" : "Sem páginas"}</p>}>{(p) => <Row page={p} depth={0}/>}</For>
+    <For each={rootIds()} fallback={<p class="nav-empty">{props.filtering ? "Nada encontrado" : "Sem páginas"}</p>}>{(id) => <Row id={id} depth={0}/>}</For>
     <Show when={dragId() && canDrop("root")}><div class="drop-root-hint">Solte aqui para mover para a raiz</div></Show>
   </div>;
 }
