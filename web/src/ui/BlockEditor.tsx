@@ -1,11 +1,17 @@
-import { For, Show, createEffect, createSignal } from "solid-js";
+import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import "./BlockEditor.css";
 import { fileToMarkdown } from "./editor/assets";
 
 type Kind = "paragraph" | "heading1" | "heading2" | "heading3" | "task" | "bullet" | "number" | "quote" | "toggle" | "callout" | "code" | "image" | "divider";
 type Block = { id: string; kind: Kind; text: string; title?: string; language?: string; checked?: boolean };
 type Props = { value: string; onChange: (markdown: string) => void; onContextMenu?: (event: MouseEvent, editor: HTMLTextAreaElement, onChange: (value: string) => void) => void; onError?: (message: string) => void };
-const kinds: [Kind, string][] = [["paragraph", "Texto"], ["heading1", "Título 1"], ["heading2", "Título 2"], ["heading3", "Título 3"], ["bullet", "Lista"], ["number", "Lista numerada"], ["task", "Tarefa"], ["toggle", "Toggle"], ["quote", "Citação"], ["callout", "Callout"], ["divider", "Divisor"], ["code", "Código"], ["image", "Imagem"]];
+const kinds: [Kind, string][] = [["paragraph", "Texto"], ["heading1", "Título grande"], ["heading2", "Subtítulo"], ["heading3", "Seção"], ["bullet", "Lista"], ["number", "Lista numerada"], ["task", "Tarefa"], ["toggle", "Toggle"], ["quote", "Citação"], ["callout", "Callout"], ["divider", "Divisor"], ["code", "Código"], ["image", "Imagem"]];
+/* A página tem um único título (o campo acima do corpo). No corpo, subtítulos são opção de quem escreve: os menus não oferecem h1. */
+const menuKinds = kinds.filter(([kind]) => kind !== "heading1");
+const textKinds = new Set<Kind>(["paragraph", "heading1", "heading2", "heading3", "bullet", "number", "task", "quote"]);
+const listKinds = new Set<Kind>(["bullet", "number", "task"]);
+const placeholderOf = (kind: Kind) => kind === "heading1" ? "Título grande" : kind === "heading2" ? "Subtítulo" : kind === "heading3" ? "Seção" : kind === "task" ? "Tarefa" : listKinds.has(kind) ? "Item" : "Escreva, ou digite / para comandos";
 const id = () => crypto.randomUUID();
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
 
@@ -77,16 +83,34 @@ function highlight(text: string, language: string): string {
   return html + escapeHtml(text.slice(last)) + "\n";
 }
 
+/** Ajusta a altura ao conteúdo já ao montar (antes só acontecia ao digitar, e textos longos abriam cortados). */
+const fitHeight = (el: HTMLTextAreaElement) => requestAnimationFrame(() => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; });
+
 export function BlockEditor(props: Props) {
-  const [blocks, setBlocks] = createSignal(parse(props.value));
+  /* Store com reconcile por id: editar um bloco atualiza só aquele campo, sem recriar a lista (antes cada tecla
+     recriava o textarea e o foco pulava). */
+  const [rows, setRows] = createStore(parse(props.value));
+  const blocks = () => rows;
   const [command, setCommand] = createSignal<{ id: string; index: number; query: string } | null>(null);
   const commandItems = () => {
     const q = command()?.query.trim().toLocaleLowerCase();
-    return q ? kinds.filter(([, label]) => label.toLocaleLowerCase().includes(q)) : kinds;
+    return q ? menuKinds.filter(([, label]) => label.toLocaleLowerCase().includes(q)) : menuKinds;
   };
-  const emit = (next: Block[]) => { setBlocks(next); props.onChange(serialize(next)); };
-  createEffect(() => { const incoming = props.value; if (serialize(blocks()) !== incoming) setBlocks(parse(incoming)); });
-  const change = (blockId: string, patch: Partial<Block>) => emit(blocks().map((block) => block.id === blockId ? { ...block, ...patch } : block));
+  /* Só reparseia quando o valor vem de fora (troca de página, histórico). Comparar com o que o próprio editor emitiu
+     evita desfazer o bloco vazio recém-criado no fim (que o Markdown não guarda). */
+  let emitted = props.value;
+  const publish = (markdown: string) => { emitted = markdown; props.onChange(markdown); };
+  const emit = (next: Block[]) => { setRows(reconcile(next, { key: "id" })); publish(serialize(next)); };
+  createEffect(on(() => props.value, (incoming) => { if (incoming !== emitted) { emitted = incoming; setRows(reconcile(parse(incoming), { key: "id" })); } }, { defer: true }));
+  const change = (blockId: string, patch: Partial<Block>) => {
+    const index = rows.findIndex((block) => block.id === blockId);
+    if (index < 0) return;
+    setRows(index, patch);
+    publish(serialize(rows));
+  };
+  const fieldOf = (blockId: string) => document.querySelector<HTMLTextAreaElement>(`.block-row[data-block-id="${blockId}"] textarea`);
+  // Foco síncrono: o Solid já renderizou o bloco novo; esperar um frame deixava teclas rápidas caírem no bloco anterior.
+  const focusAt = (blockId: string, pos: number) => { const put = () => { const field = fieldOf(blockId); if (!field) return false; field.focus(); field.setSelectionRange(pos, pos); return true; }; if (!put()) requestAnimationFrame(put); };
   const add = (kind: Kind, afterId?: string) => {
     const next = [...blocks()]; const index = afterId ? next.findIndex((block) => block.id === afterId) + 1 : next.length;
     next.splice(index, 0, { id: id(), kind, text: "", ...(kind === "code" ? { language: "" } : {}), ...(kind === "toggle" ? { title: "Detalhes" } : {}) });
@@ -136,9 +160,48 @@ export function BlockEditor(props: Props) {
       return;
     }
     const target = event.currentTarget as HTMLTextAreaElement;
+    if (textKinds.has(block.kind) && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      const caret = target.selectionStart, plain = target.selectionStart === target.selectionEnd;
+      if (event.key === "Enter" && plain) {
+        event.preventDefault();
+        // Lista vazia + Enter sai da lista; senão quebra o bloco no cursor e continua o mesmo tipo de lista.
+        if (listKinds.has(block.kind) && !block.text) { change(block.id, { kind: "paragraph" }); return; }
+        const nextKind: Kind = listKinds.has(block.kind) ? block.kind : "paragraph";
+        const list = [...blocks()]; const at = list.findIndex((item) => item.id === block.id);
+        const fresh: Block = { id: id(), kind: nextKind, text: block.text.slice(caret) };
+        list.splice(at, 1, { ...block, text: block.text.slice(0, caret) }, fresh);
+        emit(list);
+        const previousField = fieldOf(block.id);
+        const freshField = fieldOf(fresh.id);
+        if (previousField) fitHeight(previousField);
+        if (freshField) fitHeight(freshField);
+        focusAt(fresh.id, 0);
+        return;
+      }
+      if (event.key === "Backspace" && plain && caret === 0) {
+        // Backspace no início: primeiro desfaz o tipo (subtítulo, lista…), depois junta com o bloco anterior.
+        if (block.kind !== "paragraph") { event.preventDefault(); change(block.id, { kind: "paragraph" }); return; }
+        const list = [...blocks()]; const at = list.findIndex((item) => item.id === block.id); const prev = list[at - 1];
+        if (!prev || !textKinds.has(prev.kind)) return;
+        event.preventDefault();
+        const join = prev.text.length;
+        list.splice(at - 1, 2, { ...prev, text: prev.text + block.text });
+        emit(list);
+        const survivingField = fieldOf(prev.id);
+        if (survivingField) fitHeight(survivingField);
+        focusAt(prev.id, join);
+        return;
+      }
+      if ((event.key === "ArrowUp" && caret === 0) || (event.key === "ArrowDown" && caret === target.value.length)) {
+        const list = blocks(); const at = list.findIndex((item) => item.id === block.id);
+        const other = list[at + (event.key === "ArrowUp" ? -1 : 1)];
+        const field = other ? fieldOf(other.id) : event.key === "ArrowUp" ? document.querySelector<HTMLTextAreaElement>(".title-input") : null;
+        if (field) { event.preventDefault(); field.focus(); const pos = event.key === "ArrowUp" ? field.value.length : 0; field.setSelectionRange(pos, pos); return; }
+      }
+    }
     if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0, query: "" }); return; }
     if (event.key === " " && target.selectionStart === target.value.length) {
-      const shortcutKinds: Record<string, Kind> = { "#": "heading1", "##": "heading2", "###": "heading3", "-": "bullet", "[]": "task", ">": "quote", "```": "code" };
+      const shortcutKinds: Record<string, Kind> = { "#": "heading2", "##": "heading2", "###": "heading3", "-": "bullet", "[]": "task", ">": "quote", "```": "code" };
       const kind = shortcutKinds[block.text];
       if (kind) { event.preventDefault(); change(block.id, { kind, text: "", ...(kind === "code" ? { language: "" } : {}) }); }
     }
@@ -147,7 +210,7 @@ export function BlockEditor(props: Props) {
     <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
       <div class="block-controls">
         <button class="block-grip" draggable="true" aria-label="Mover bloco" title="Arraste para mover" onDragStart={(event) => { event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
-        <select aria-label="Tipo de bloco" value={block.kind} onChange={(event) => change(block.id, { kind: event.currentTarget.value as Kind })}>{kinds.map(([kind, label]) => <option value={kind}>{label}</option>)}</select>
+        <select aria-label="Tipo de bloco" value={block.kind} onChange={(event) => change(block.id, { kind: event.currentTarget.value as Kind })}>{kinds.filter(([kind]) => kind !== "heading1" || block.kind === "heading1").map(([kind, label]) => <option value={kind}>{label}</option>)}</select>
         <button class="block-add" aria-label="Inserir bloco depois" title="Inserir bloco depois" onClick={() => add("paragraph", block.id)}>＋</button>
         <button class="block-remove" aria-label="Excluir bloco" title="Excluir bloco" onClick={() => remove(block.id)}>×</button>
       </div>
@@ -157,7 +220,7 @@ export function BlockEditor(props: Props) {
             <Show when={block.kind === "code"} fallback={
               <div class="block-text-wrap" classList={{ [`is-${block.kind}`]: true }}>
                 <Show when={block.kind === "task"}><input type="checkbox" aria-label="Concluir tarefa" checked={block.checked} onChange={(event) => change(block.id, { checked: event.currentTarget.checked })}/></Show>
-                <textarea rows={1} value={block.text} placeholder={block.kind.startsWith("heading") ? "Título" : "Digite ou use / para inserir um bloco"} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
+                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
               </div>
             }>
               <div class="block-code">
@@ -177,6 +240,7 @@ export function BlockEditor(props: Props) {
       }><hr/></Show>
       <Show when={command()?.id === block.id}><div class="block-command" role="listbox" aria-label="Inserir bloco"><Show when={command()?.query}><div class="block-command-query">/ {command()?.query}</div></Show><For each={commandItems()}>{([kind, label], commandIndex) => <button role="option" aria-selected={command()?.index === commandIndex()} onMouseEnter={() => setCommand((old) => old ? { ...old, index: commandIndex() } : old)} onMouseDown={(event) => event.preventDefault()} onClick={() => { change(block.id, { kind, text: "" }); setCommand(null); }}>{label}</button>}</For><Show when={commandItems().length === 0}><div class="block-command-empty">Nenhum bloco</div></Show></div></Show>
     </div>}</For>
-    <button class="block-new" onClick={() => add("paragraph")}>＋ Adicionar bloco</button>
+    {/* Como no Notion: clicar no espaço abaixo do último bloco continua escrevendo (sem botão de "adicionar bloco"). */}
+    <div class="block-tail" aria-hidden="true" onMouseDown={(event) => { event.preventDefault(); const last = blocks()[blocks().length - 1]; if (last && last.kind === "paragraph" && !last.text) fieldOf(last.id)?.focus(); else add("paragraph"); }}/>
   </div>;
 }
