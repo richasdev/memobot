@@ -85,6 +85,14 @@ function highlight(text: string, language: string): string {
 
 /** Ajusta a altura ao conteúdo já ao montar (antes só acontecia ao digitar, e textos longos abriam cortados). */
 const fitHeight = (el: HTMLTextAreaElement) => requestAnimationFrame(() => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; });
+/** Retorna a linha visual do cursor, levando em conta as quebras automáticas do textarea. */
+const caretTop = (area: HTMLTextAreaElement, position: number) => {
+  const mirror = document.createElement("div"); const style = getComputedStyle(area);
+  for (const key of ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "padding", "border", "boxSizing", "whiteSpace", "wordWrap"] as const) (mirror.style as unknown as Record<string, string>)[key] = style[key] as string;
+  Object.assign(mirror.style, { position: "absolute", visibility: "hidden", width: `${area.clientWidth}px`, whiteSpace: "pre-wrap", overflowWrap: "break-word" });
+  mirror.textContent = area.value.slice(0, position); const marker = document.createElement("span"); marker.textContent = "\u200b"; mirror.appendChild(marker);
+  document.body.appendChild(mirror); const top = marker.getBoundingClientRect().top; mirror.remove(); return top;
+};
 
 export function BlockEditor(props: Props) {
   /* Store com reconcile por id: editar um bloco atualiza só aquele campo, sem recriar a lista (antes cada tecla
@@ -183,10 +191,22 @@ export function BlockEditor(props: Props) {
         const join = prev.text.length;
         list.splice(at - 1, 2, { ...prev, text: prev.text + block.text });
         emit(list);
+        const survivingField = fieldOf(prev.id);
+        if (survivingField) fitHeight(survivingField);
         focusAt(prev.id, join);
         return;
       }
       if ((event.key === "ArrowUp" && !target.value.slice(0, caret).includes("\n")) || (event.key === "ArrowDown" && !target.value.slice(caret).includes("\n"))) {
+        const currentTop = caretTop(target, caret);
+        const firstLineTop = caretTop(target, 0);
+        const lastLineTop = caretTop(target, target.value.length);
+        const styles = getComputedStyle(target);
+        const parsedLineHeight = Number.parseFloat(styles.lineHeight);
+        const lineHeight = Number.isFinite(parsedLineHeight) ? parsedLineHeight : Number.parseFloat(styles.fontSize) * 1.4;
+        const atVisualEdge = event.key === "ArrowUp"
+          ? currentTop <= firstLineTop + lineHeight / 2
+          : currentTop >= lastLineTop - lineHeight / 2;
+        if (!atVisualEdge) return;
         const list = blocks(); const at = list.findIndex((item) => item.id === block.id);
         const other = list[at + (event.key === "ArrowUp" ? -1 : 1)];
         const field = other ? fieldOf(other.id) : event.key === "ArrowUp" ? document.querySelector<HTMLTextAreaElement>(".title-input") : null;

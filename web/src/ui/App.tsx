@@ -173,7 +173,7 @@ export default function App() {
     return id ? pages().filter((page) => page.id !== id && page.content.includes(`|${id}]]`)) : [];
   });
   const slashQuery = () => { const st = slash(); if (!st || !editorRef) return ""; return content().slice(st.start + 1, editorRef.selectionEnd); };
-  const slashItems = createMemo(() => { const q = normalize(slashQuery().trim()); return q ? blocks.filter(([label]) => normalize(label).split(/\s+/).some((word) => word.startsWith(q)) || normalize(label).startsWith(q)) : blocks; });
+  const slashItems = createMemo(() => { const available = blocks.filter(([label]) => label !== "Título 1"); const q = normalize(slashQuery().trim()); return q ? available.filter(([label]) => normalize(label).split(/\s+/).some((word) => word.startsWith(q)) || normalize(label).startsWith(q)) : available; });
   const [caretTick, setCaretTick] = createSignal(0);
   const [deleteId, setDeleteId] = createSignal<string | null>(null);
   const [trashOpen, setTrashOpen] = createSignal(false);
