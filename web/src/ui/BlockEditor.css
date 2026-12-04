@@ -3,16 +3,22 @@
 /* A área de hover da linha inclui a margem esquerda, para o ⠿ e o + continuarem visíveis ao irem até eles. */
 .block-row::before{content:"";position:absolute;left:-44px;top:0;bottom:0;width:44px}
 .block-row.is-drop-target{box-shadow:inset 0 2px 0 var(--text)}
-/* Como no Notion: ⠿ e + cabem na margem esquerda e só aparecem ao passar o mouse na linha; tipo do bloco e ×
-   ficam numa pílula discreta à direita. Nada fica desenhado por cima do texto enquanto se digita. */
+/* Como no Notion: ⠿ e + cabem na margem esquerda e só aparecem ao passar o mouse na linha.
+   Nada fica desenhado por cima do texto enquanto se digita. */
 .block-controls{position:absolute;left:0;right:0;top:0;height:0;opacity:0;pointer-events:none;transition:opacity .12s ease;z-index:2}
 .block-row:hover .block-controls,.block-controls:focus-within{opacity:1}
 .block-row:hover .block-controls>*,.block-controls:focus-within>*{pointer-events:auto}
-.block-controls .block-grip{position:absolute;left:-40px;top:5px;min-width:18px!important;padding:0!important}
+.block-controls .block-grip{position:absolute;left:-40px;top:3px;height:26px!important;min-width:18px!important;padding:0!important}
 .block-controls .block-add{position:absolute;left:-22px;top:5px;min-width:20px!important;padding:0!important}
-.block-editor .block-controls select,.block-editor .block-controls .block-remove{position:absolute;top:4px;height:24px;background:var(--bg,#fff);box-shadow:0 0 0 1px var(--line)}
-.block-editor .block-controls select{right:26px;opacity:1;border-radius:6px 0 0 6px;padding:0 4px}
-.block-controls .block-remove{right:0;border-radius:0 6px 6px 0!important}
+/* Tipo do bloco e × só aparecem ao apontar para o ⠿ (ou ao chegar neles pelo teclado), num menu logo acima da alça,
+   e nunca ficam sobre o texto da linha em que se está escrevendo. */
+.block-editor .block-controls select,.block-editor .block-controls .block-remove{position:absolute;top:-21px;height:24px;display:none;background:var(--bg,#fff);box-shadow:0 1px 4px rgb(0 0 0 / .14),0 0 0 1px var(--line)}
+.block-editor .block-controls select{left:-40px;width:88px;max-width:none;border-radius:6px 0 0 6px;padding:0 4px;opacity:1}
+.block-editor .block-controls .block-remove{left:48px;min-width:24px;border-radius:0 6px 6px 0!important}
+.block-editor .block-controls:has(.block-grip:hover) select,.block-editor .block-controls:has(.block-grip:hover) .block-remove,
+.block-editor .block-controls:has(select:hover) select,.block-editor .block-controls:has(select:hover) .block-remove,
+.block-editor .block-controls:has(.block-remove:hover) select,.block-editor .block-controls:has(.block-remove:hover) .block-remove,
+.block-editor .block-controls:focus-within select,.block-editor .block-controls:focus-within .block-remove{display:block}
 .block-controls button{border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:4px;height:24px;min-width:22px;padding:0 3px}
 .block-controls button:hover{background:var(--hover);color:var(--text)}
 .block-grip{cursor:grab!important;font-size:16px}
