@@ -108,7 +108,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
           <Row title="Largura da página"><Segmented label="Largura da página" value={s().width} options={[["normal", "Normal"], ["wide", "Larga"], ["full", "Total"]]} onChange={(width) => set({ width })}/></Row>
           <Row title="Espaçamento entre linhas"><Segmented label="Espaçamento" value={s().density} options={[["compact", "Compacto"], ["default", "Padrão"], ["relaxed", "Amplo"]]} onChange={(density) => set({ density })}/></Row>
           <Row title="Usar a fonte da página na barra lateral"><Toggle label="Fonte na barra lateral" checked={s().sidebarFont} onChange={(sidebarFont) => set({ sidebarFont })}/></Row>
-          <Row title="Reduzir animações"><Toggle label="Reduzir animações" checked={s().reduceMotion} onChange={(reduceMotion) => set({ reduceMotion })}/></Row>
+          <Row title="Animações suaves" hint="Ativadas por padrão. O macOS pode reduzi-las conforme sua preferência de movimento."><Toggle label="Animações suaves" checked={!s().reduceMotion} onChange={(enabled) => set({ reduceMotion: !enabled })}/></Row>
           <div class="set-preview" aria-hidden="true"><h3>Prévia</h3><p>O rápido Memo marca tarefas, soma tabelas e desenha gráficos.</p></div>
         </Show>
 

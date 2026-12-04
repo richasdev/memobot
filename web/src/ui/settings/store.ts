@@ -27,9 +27,12 @@ const load = (): Settings => {
 };
 
 const media = typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+const reducedMotionMedia = typeof window !== "undefined" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
 const [settings, setSignal] = createSignal<Settings>(load());
 const [systemDark, setSystemDark] = createSignal(!!media?.matches);
+const [systemReducesMotion, setSystemReducesMotion] = createSignal(!!reducedMotionMedia?.matches);
 media?.addEventListener("change", (e) => { setSystemDark(e.matches); apply(settings()); });
+reducedMotionMedia?.addEventListener("change", (e) => { setSystemReducesMotion(e.matches); apply(settings()); });
 
 export const resolvedTheme = () => { const t = settings().theme; return t === "system" ? (systemDark() ? "dark" : "light") : t; };
 
@@ -41,7 +44,7 @@ function apply(s: Settings) {
   const root = document.documentElement;
   root.dataset.theme = s.theme === "system" ? (media?.matches ? "dark" : "light") : s.theme;
   root.dataset.font = s.font;
-  root.dataset.motion = s.reduceMotion ? "reduce" : "full";
+  root.dataset.motion = s.reduceMotion || systemReducesMotion() ? "reduce" : "full";
   root.dataset.sidebarFont = s.sidebarFont ? "page" : "ui";
   root.style.setProperty("--page-size", sizes[s.size]);
   root.style.setProperty("--page-width", widths[s.width]);

@@ -1,0 +1,112 @@
+/* Calm, short UI motion. Text input itself stays immediate so the caret never lags. */
+:root[data-motion="full"] {
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
+  --motion-quick: 140ms;
+  --motion-standard: 190ms;
+}
+
+:root[data-motion="full"] .page-enter {
+  animation: memo-page-enter var(--motion-standard) var(--motion-ease) both;
+}
+
+:root[data-motion="full"] .sidebar {
+  animation: memo-sidebar-enter var(--motion-standard) var(--motion-ease) both;
+}
+
+:root[data-motion="full"] .modal-backdrop {
+  animation: memo-backdrop-enter var(--motion-quick) ease-out both;
+}
+
+:root[data-motion="full"] .modal-backdrop > *,
+:root[data-motion="full"] .settings {
+  animation: memo-panel-enter var(--motion-standard) var(--motion-ease) both;
+}
+
+:root[data-motion="full"] .page-row,
+:root[data-motion="full"] .row-actions button,
+:root[data-motion="full"] .side-item,
+:root[data-motion="full"] .icon-button,
+:root[data-motion="full"] .mode-toggle,
+:root[data-motion="full"] .block-controls,
+:root[data-motion="full"] .block-controls button,
+:root[data-motion="full"] .block-controls select,
+:root[data-motion="full"] .switch,
+:root[data-motion="full"] .switch i,
+:root[data-motion="full"] .set-nav button,
+:root[data-motion="full"] .seg button,
+:root[data-motion="full"] .font-card {
+  transition-duration: var(--motion-quick);
+  transition-timing-function: var(--motion-ease);
+}
+
+:root[data-motion="full"] button {
+  transition: background-color var(--motion-quick) var(--motion-ease),
+    color var(--motion-quick) var(--motion-ease),
+    opacity var(--motion-quick) var(--motion-ease),
+    transform var(--motion-quick) var(--motion-ease),
+    box-shadow var(--motion-quick) var(--motion-ease);
+}
+
+:root[data-motion="full"] .page-row,
+:root[data-motion="full"] .row-actions button,
+:root[data-motion="full"] .side-item,
+:root[data-motion="full"] .icon-button,
+:root[data-motion="full"] .mode-toggle,
+:root[data-motion="full"] .block-controls button,
+:root[data-motion="full"] .set-nav button,
+:root[data-motion="full"] .seg button,
+:root[data-motion="full"] .font-card {
+  transition-property: background-color, color, opacity, transform, box-shadow;
+}
+
+:root[data-motion="full"] .block-controls,
+:root[data-motion="full"] .block-controls select {
+  transition-property: opacity, color, background-color;
+}
+
+:root[data-motion="full"] .block-text-wrap,
+:root[data-motion="full"] .block-text-wrap textarea,
+:root[data-motion="full"] .block-callout textarea,
+:root[data-motion="full"] .content-input,
+:root[data-motion="full"] .title-input {
+  transition: background-color var(--motion-quick) var(--motion-ease),
+    box-shadow var(--motion-quick) var(--motion-ease),
+    caret-color var(--motion-quick) var(--motion-ease);
+}
+
+:root[data-motion="full"] .block-row:focus-within .block-text-wrap {
+  border-radius: 4px;
+  box-shadow: inset 2px 0 0 var(--press);
+}
+
+:root[data-motion="full"] button:active {
+  transform: scale(.985);
+}
+
+@keyframes memo-page-enter {
+  from { opacity: .78; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes memo-sidebar-enter {
+  from { opacity: .8; transform: translateX(-5px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes memo-backdrop-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes memo-panel-enter {
+  from { opacity: .88; transform: translateY(5px) scale(.995); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition: none !important;
+    animation: none !important;
+    scroll-behavior: auto !important;
+  }
+}

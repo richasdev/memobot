@@ -532,6 +532,22 @@ export default function App() {
   };
   const revealSlash = () => setTimeout(() => document.querySelector(".slash-menu button.selected")?.scrollIntoView({ block: "nearest" }), 0);
   const syncSlash = () => { const st = slash(); if (!st || !editorRef) return; const value = content(); const pos = editorRef.selectionEnd; const typed = value.slice(st.start + 1, pos); if (value[st.start] !== "/" || pos <= st.start || /[\s]/.test(typed) || typed.length > 20) setSlash(null); else { if (st.index >= slashItems().length) setSlash({ ...st, index: 0 }); setCaretTick((n) => n + 1); } };
+  let lastTransitionPageId: string | null = null;
+  createEffect(() => {
+    const pageId = active()?.id ?? null;
+    if (pageId === lastTransitionPageId) return;
+    lastTransitionPageId = pageId;
+    if (!pageId) return;
+    requestAnimationFrame(() => {
+      if (active()?.id !== pageId || document.documentElement.dataset.motion !== "full") return;
+      const editor = document.querySelector<HTMLElement>(".workspace .editor");
+      if (!editor) return;
+      editor.classList.remove("page-enter");
+      void editor.offsetWidth;
+      editor.classList.add("page-enter");
+      editor.addEventListener("animationend", () => editor.classList.remove("page-enter"), { once: true });
+    });
+  });
   createEffect(() => { content(); active(); settings(); requestAnimationFrame(() => { if (!editorRef) return; editorRef.style.height = "auto"; editorRef.style.height = `${editorRef.scrollHeight}px`; }); });
   const retrySave = () => { if (timer) { clearTimeout(timer); timer = undefined; } void save(); };
 
