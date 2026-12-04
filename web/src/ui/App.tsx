@@ -227,7 +227,9 @@ export default function App() {
         const next = await call<Page>("update_page", edited);
         setActive(next);
         if (isDesktop && next.title !== page.title) await refresh();
-        else if (next.title !== page.title) setPages((all) => all.map((item) => item.id === next.id ? next : item));
+        else setPages((all) => all.map((item) => item.id === next.id
+          ? samePage(item, next) ? item : next
+          : item));
         if (!timer) {
           if (title() !== edited.title || content() !== edited.content) scheduleSave();
           else setStatus("Salvo");
