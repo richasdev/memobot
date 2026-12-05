@@ -24,5 +24,6 @@ export default defineConfig({
       },
     },
   ],
-  build: { target: "es2022" },
+  // A cena 3D (three.js) fica num chunk próprio, carregado depois do primeiro desenho; ~575 kB sem gzip.
+  build: { target: "es2022", chunkSizeWarningLimit: 600 },
 });
