@@ -438,6 +438,43 @@ fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<
         .map_err(|e| e.to_string())
 }
 
+/// Ícone do app no Dock. "pautado" é o ícone do pacote; os outros ficam embutidos no binário.
+/// Vale para o Dock enquanto o app está aberto; o Finder sempre mostra o ícone padrão.
+#[tauri::command]
+fn set_app_icon(app: tauri::AppHandle, name: String) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let bytes: Option<&'static [u8]> = match name.as_str() {
+            "pautado" => None,
+            "caderno" => Some(include_bytes!("../icons/alt/caderno.png")),
+            "grafite" => Some(include_bytes!("../icons/alt/grafite.png")),
+            "nota" => Some(include_bytes!("../icons/alt/nota.png")),
+            _ => return Err(format!("Ícone desconhecido: {name}")),
+        };
+        app.run_on_main_thread(move || {
+            use objc2::AllocAnyThread;
+            let Some(mtm) = objc2::MainThreadMarker::new() else {
+                return;
+            };
+            let ns_app = objc2_app_kit::NSApplication::sharedApplication(mtm);
+            let image = bytes.and_then(|bytes| {
+                objc2_app_kit::NSImage::initWithData(
+                    objc2_app_kit::NSImage::alloc(),
+                    &objc2_foundation::NSData::with_bytes(bytes),
+                )
+            });
+            // SAFETY: chamado na thread principal, com uma imagem válida ou None (volta ao ícone do pacote).
+            unsafe { ns_app.setApplicationIconImage(image.as_deref()) };
+        })
+        .map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, name);
+        Ok(())
+    }
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(
@@ -477,6 +514,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            set_app_icon,
             quick_capture,
             set_capture_shortcut,
             begin_backup,

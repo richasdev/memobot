@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { invoke } from "@tauri-apps/api/core";
 
 /** Preferências de aparência e editor. Aplicadas como atributos/variáveis CSS no <html>, sem re-render. */
 export type ThemePref = "light" | "dark" | "system";
@@ -6,16 +7,17 @@ export type FontPref = "sans" | "serif" | "mono";
 export type SizePref = "small" | "default" | "large";
 export type WidthPref = "normal" | "wide" | "full";
 export type DensityPref = "compact" | "default" | "relaxed";
+export type AppIconPref = "pautado" | "caderno" | "grafite" | "nota";
 
 export type Settings = {
-  theme: ThemePref; font: FontPref; size: SizePref; width: WidthPref; density: DensityPref;
+  theme: ThemePref; appIcon: AppIconPref; font: FontPref; size: SizePref; width: WidthPref; density: DensityPref;
   spellcheck: boolean; reduceMotion: boolean; sidebarFont: boolean; quickCaptureEnabled: boolean; quickCaptureShortcut: string;
   backupFolder: string; backupIntervalHours: number; backupRetention: number;
   historyMaxVersions: number; historyMaxBytes: number;
 };
 
 const key = "memobot.settings";
-export const defaults: Settings = { theme: "light", font: "sans", size: "default", width: "full", density: "default", spellcheck: false, reduceMotion: false, sidebarFont: false, quickCaptureEnabled: true, quickCaptureShortcut: "Alt+Shift+Space", backupFolder: "", backupIntervalHours: 24, backupRetention: 0, historyMaxVersions: 50, historyMaxBytes: 52_428_800 };
+export const defaults: Settings = { theme: "light", appIcon: "pautado", font: "sans", size: "default", width: "full", density: "default", spellcheck: false, reduceMotion: false, sidebarFont: false, quickCaptureEnabled: true, quickCaptureShortcut: "Alt+Shift+Space", backupFolder: "", backupIntervalHours: 24, backupRetention: 0, historyMaxVersions: 50, historyMaxBytes: 52_428_800 };
 
 const load = (): Settings => {
   try {
@@ -56,9 +58,19 @@ function apply(s: Settings) {
 }
 if (typeof document !== "undefined") apply(settings());
 
+// Ícone do app no Dock (só no app nativo). O padrão é o ícone do pacote; os outros trocam enquanto o app está aberto.
+const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+let shownIcon: AppIconPref = "pautado";
+const applyIcon = (icon: AppIconPref) => {
+  if (!isDesktop || icon === shownIcon) return;
+  shownIcon = icon;
+  void invoke("set_app_icon", { name: icon }).catch(() => { shownIcon = "pautado"; });
+};
+applyIcon(settings().appIcon);
+
 export { settings };
 export function updateSettings(patch: Partial<Settings>) {
-  const next = { ...settings(), ...patch }; setSignal(next); apply(next);
+  const next = { ...settings(), ...patch }; setSignal(next); apply(next); applyIcon(next.appIcon);
   localStorage.setItem(key, JSON.stringify(next));
   if (patch.theme) localStorage.setItem("memobot.theme", resolvedTheme()); // mantém compatibilidade
 }

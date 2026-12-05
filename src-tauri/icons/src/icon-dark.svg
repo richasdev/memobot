@@ -1,9 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<defs><filter id="sh" x="-10%" y="-10%" width="120%" height="130%"><feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity=".22"/></filter></defs>
-<rect x="100" y="100" width="824" height="824" rx="185" fill="#111111" filter="url(#sh)"/>
-<rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff1f"/>
-<g transform="translate(192 161.0) scale(20)"><g fill="none" stroke="#f5f5f5" stroke-linecap="round">
-<rect x="4.5" y="7.5" width="23" height="22" rx="6.5" stroke-width="1.6"/>
-<path d="M10 10V5.6M14 10V5.6M18 10V5.6M22 10V5.6" stroke-width="1.6"/></g>
-<path d="M22.40 10.70L23.19 12.51L25.16 12.70L23.68 14.02L24.10 15.95L22.40 14.95L20.70 15.95L21.12 14.02L19.64 12.70L21.61 12.51Z" fill="#f5f5f5"/>
-<ellipse cx="12.2" cy="20.2" rx="1.75" ry="2.7" fill="#f5f5f5"/><ellipse cx="19.8" cy="20.2" rx="1.75" ry="2.7" fill="#f5f5f5"/></g></svg>

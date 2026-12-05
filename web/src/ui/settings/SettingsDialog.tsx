@@ -1,7 +1,13 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
+import { type AppIconPref, type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
+import iconPautado from "./app-icons/pautado.png";
+import iconCaderno from "./app-icons/caderno.png";
+import iconGrafite from "./app-icons/grafite.png";
+import iconNota from "./app-icons/nota.png";
+
+const appIcons: [AppIconPref, string, string][] = [["pautado", "Pautado", iconPautado], ["caderno", "Caderno", iconCaderno], ["grafite", "Grafite", iconGrafite], ["nota", "Nota", iconNota]];
 
 type Section = "aparencia" | "editor" | "captura" | "backup" | "atalhos";
 const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["backup", "Backup"], ["atalhos", "Atalhos"]];
@@ -96,6 +102,13 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
         <header class="set-head"><h2>{sections.find(([id]) => id === section())![1]}</h2><button class="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={props.onClose}>×</button></header>
 
         <Show when={section() === "aparencia"}>
+          <div class="set-row column">
+            <div class="set-text"><strong>Ícone do app</strong><span>Troca o ícone no Dock enquanto o Memobot está aberto. O Finder mostra sempre o padrão.</span></div>
+            <div class="icon-cards" role="radiogroup" aria-label="Ícone do app">
+              <For each={appIcons}>{([v, l, src]) =>
+                <button role="radio" aria-checked={s().appIcon === v} class="icon-card" classList={{ on: s().appIcon === v }} onClick={() => set({ appIcon: v })}><img src={src} alt="" width="56" height="56"/><small>{l}</small></button>}</For>
+            </div>
+          </div>
           <Row title="Tema" hint="Sistema segue o macOS."><Segmented label="Tema" value={s().theme} options={[["light", "Claro"], ["dark", "Escuro"], ["system", "Sistema"]]} onChange={(theme) => set({ theme })}/></Row>
           <div class="set-row column">
             <div class="set-text"><strong>Fonte das páginas</strong></div>
