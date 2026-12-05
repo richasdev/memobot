@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- Small-size master (16 and 32 px) for the default "pautado" icon: no shadow, bigger tile, two thick rules, thick coils, no star. -->
+<rect x="64" y="96" width="896" height="864" rx="200" fill="#ffffff"/>
+<rect x="68" y="100" width="888" height="856" rx="196" fill="none" stroke="#00000040" stroke-width="10"/>
+<clipPath id="c"><rect x="64" y="96" width="896" height="864" rx="200"/></clipPath>
+<g clip-path="url(#c)"><path d="M64 400H960M64 800H960" stroke="#8FB4E6" stroke-width="40"/><path d="M230 96V960" stroke="#E5786F" stroke-width="40"/></g>
+<g fill="#1c2330"><rect x="300" y="16" width="72" height="190" rx="36"/><rect x="476" y="16" width="72" height="190" rx="36"/><rect x="652" y="16" width="72" height="190" rx="36"/>
+<ellipse cx="400" cy="600" rx="88" ry="132"/><ellipse cx="636" cy="600" rx="88" ry="132"/></g>
+</svg>
