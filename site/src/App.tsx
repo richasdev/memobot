@@ -56,16 +56,17 @@ export function App() {
         <span id="content" tabIndex={-1} />
         <Story
           chapters={t.story.chapters} db={t.story.db} scrollHint={t.story.scroll}
-          hero={<>
-            <p className="kicker">{t.hero.kicker}</p>
-            <h1>{t.hero.title}</h1>
-            <p className="sub">{t.hero.sub}</p>
-            <div className="cta">
-              <a className="btn" href={DOWNLOAD}>{t.hero.download} <span aria-hidden="true">↓</span></a>
-              <a className="link" href={REPO}>{t.hero.source} →</a>
-            </div>
-            <p className="meta">{t.hero.meta}</p>
-          </>}
+          hero={{
+            head: <><p className="kicker">{t.hero.kicker}</p><h1>{t.hero.title}</h1></>,
+            intro: <p className="sub">{t.hero.sub}</p>,
+            actions: <>
+              <div className="cta">
+                <a className="btn" href={DOWNLOAD}>{t.hero.download} <span aria-hidden="true">↓</span></a>
+                <a className="link" href={REPO}>{t.hero.source} →</a>
+              </div>
+              <p className="meta">{t.hero.meta}</p>
+            </>,
+          }}
         />
 
         <ScrollDemo lang={lang} />

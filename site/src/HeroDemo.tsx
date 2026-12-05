@@ -7,7 +7,7 @@ import { Mascot } from "./Mascot";
 /** Janela do app desenhada em HTML: digita um título, abre o menu "/", insere a tabela e soma o total.
  *  Tudo com anime.js; com "reduzir movimento" mostra só o estado final.
  *  Com `progress` (0..1), a linha do tempo não toca sozinha: segue o scroll, para frente e para trás. */
-export function HeroDemo({ lang, progress }: { lang: Lang; progress?: MotionValue<number> }) {
+export function HeroDemo({ lang, progress, still }: { lang: Lang; progress?: MotionValue<number>; still?: boolean }) {
   const d = dicts[lang].demo;
   const root = useRef<HTMLDivElement>(null);
   const total = d.rows.reduce((s, [, q, p]) => s + q * p, 0);
@@ -24,8 +24,8 @@ export function HeroDemo({ lang, progress }: { lang: Lang; progress?: MotionValu
     const caret = $<HTMLElement>(".demo-caret");
     const setSel = (i: number) => items.forEach((li, k) => li.classList.toggle("on", k === i));
 
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      title.textContent = d.title; utils.set(menu, { opacity: 0 }); utils.set(slash, { opacity: 0 }); totalEl.textContent = money(lang, total); return;
+    if (still || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      title.textContent = d.title; setSel(-1); utils.set(menu, { opacity: 0 }); utils.set(slash, { opacity: 0 }); utils.set(rows, { opacity: 1, translateY: 0 }); totalEl.textContent = money(lang, total); return;
     }
     const typed = { n: 0 }; const sum = { v: 0 }; const sel = { i: 0 };
     const reset = () => {
@@ -48,7 +48,7 @@ export function HeroDemo({ lang, progress }: { lang: Lang; progress?: MotionValu
     const unsub = progress?.on("change", (v) => tl.seek(Math.max(0, Math.min(1, v)) * tl.duration));
     if (progress) tl.seek(progress.get() * tl.duration);
     return () => { unsub?.(); tl.revert(); blink.revert(); };
-  }, [lang, d, total, progress]);
+  }, [lang, d, total, progress, still]);
 
   return (
     <div className="demo" ref={root} aria-hidden="true" data-ui>

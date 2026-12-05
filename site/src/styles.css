@@ -56,9 +56,18 @@ h1{margin:0;font:400 clamp(40px,5.4vw,68px)/1.04 var(--serif);letter-spacing:-.0
 .story-stick{position:sticky;top:0;height:100vh;overflow:hidden}
 .story-stick::before{content:"";position:absolute;inset:0;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Ccircle cx='2' cy='2' r='1' fill='%23d6d6d1'/%3E%3C/svg%3E");background-size:18px 18px}
 .story-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
-.story-copy{position:relative;z-index:1;display:flex;align-items:center;height:100%;max-width:var(--max);margin:0 auto;padding:60px 24px 0;pointer-events:none}
-.story-chapter{max-width:500px;pointer-events:auto}
-.story-chapter h2{display:block;margin-bottom:18px;font-size:clamp(34px,4.4vw,58px);line-height:1.05}
+/* Coluna presa no alto (não centralizada): o título não pula quando a altura do texto do meio muda. */
+.story-copy{position:relative;z-index:1;display:flex;align-items:flex-start;height:100%;max-width:var(--max);margin:0 auto;padding:calc(60px + 18vh) 24px 0;pointer-events:none}
+.story-col{max-width:440px;pointer-events:auto}
+/* Nos capítulos 1–3 o h1 continua lá, pequeno, como cabeçalho corrido do livro. */
+.story-head h1{transition:font-size .5s cubic-bezier(.22,1,.36,1),color .5s}
+.story-head .kicker{transition:opacity .4s}
+.story-col.running .story-head h1{font-size:clamp(17px,1.5vw,20px);line-height:1.25;color:var(--muted)}
+.story-col.running .story-head .kicker{opacity:0}
+.story-slides{position:relative;margin:22px 0 30px}
+.story-slide .sub{margin:0}
+.story-slide h2{display:block;margin-bottom:14px;font-size:clamp(30px,3.5vw,48px);line-height:1.05}
+.story-slide .lead{margin:0}
 .story-n{display:block;margin-bottom:18px;color:var(--muted);font:400 15px/1 var(--serif);letter-spacing:.06em}
 .story-rail{position:absolute;right:28px;top:50%;height:160px;width:1px;transform:translateY(-50%);background:var(--line)}
 .story-rail i{position:absolute;inset:0;background:var(--ink);transform-origin:top}
@@ -169,10 +178,19 @@ h2{display:flex;align-items:baseline;gap:16px;margin:0 0 16px;font:400 clamp(30p
 .muted{color:var(--muted)}
 
 @media (max-width:900px){
-  .story-copy{align-items:flex-end;padding-bottom:9vh}
-  .story-chapter{padding:18px 20px;border-radius:12px;background:rgba(251,251,250,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .story-copy{align-items:flex-end;padding-top:60px;padding-bottom:9vh}
+  .story-col{padding:18px 20px;border-radius:12px;background:rgba(251,251,250,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+  .story-col h1{font-size:clamp(30px,8vw,40px)}
+  .story-slides{margin:14px 0 18px}
+  .story-slide .sub,.story-slide .lead{font-size:16px}
+  .story-slide h2{font-size:clamp(24px,7vw,32px)}
+  .story-col .meta{display:none}
   .story-rail{display:none}
-  .scrolldemo-stick{grid-template-columns:1fr;gap:24px;align-content:center}
+  .scrolldemo-stick{grid-template-columns:1fr;gap:18px;align-content:center;padding:72px 20px 16px}
+  .scrolldemo:not(.still) .scrolldemo-copy h2{margin-bottom:12px;font-size:clamp(24px,6.6vw,34px)}
+  .scrolldemo:not(.still) .scrolldemo-window .demo-body{min-height:0}
+  .scrolldemo:not(.still) .scrolldemo-window .demo{font-size:13px}
+  .scrolldemo:not(.still) .scrolldemo-window .demo-main{padding:16px}
   .scrolldemo-steps{display:flex;flex-wrap:wrap;gap:4px 16px}
   .scrolldemo-steps li{padding:4px 0;font-size:14px}
   .story-static{grid-template-columns:1fr}
@@ -188,6 +206,13 @@ h2{display:flex;align-items:baseline;gap:16px;margin:0 0 16px;font:400 clamp(30p
   .dots{display:none}
   .section{padding:72px 20px}
 }
+@media (max-width:900px) and (max-height:640px){
+  .story-copy{padding-bottom:16px}
+  .story-col{padding:14px 16px}
+  .story-col.running .story-head .kicker,.story-n{display:none}
+  .story-slides{margin:10px 0 14px}
+  .story-slide .sub,.story-slide .lead{font-size:15px;line-height:1.45}
+}
 @media (max-width:520px){
   .demo-body{grid-template-columns:1fr}
   .demo-side{display:none}
@@ -195,3 +220,4 @@ h2{display:flex;align-items:baseline;gap:16px;margin:0 0 16px;font:400 clamp(30p
   .chart{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}.story-hint span{animation:none}}
+@media (max-width:380px){.top-dl{display:none}}
