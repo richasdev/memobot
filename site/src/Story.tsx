@@ -33,15 +33,11 @@ type Hero = { head: ReactNode; intro: ReactNode; actions: ReactNode };
 /** Topo da página: seção longa e fixa na tela; o scroll conduz o 3D e troca o texto de cada capítulo.
  *  Título (h1) e botões ficam sempre montados (o foco não se perde); só o texto do meio troca.
  *  Com "reduzir movimento" ou sem WebGL vira um topo comum com a imagem do ícone, também ao vivo. */
-export function Story({ hero, chapters, db, scrollHint }: { hero: Hero; chapters: [string, string][]; db: string; scrollHint: string }) {
-  const ref = useRef<HTMLElement>(null);
-  const still = useStill();
-  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
-  const [chapter, setChapter] = useState(0);
-  useMotionValueEvent(scrollYProgress, "change", (v) => setChapter(chapterOf(v)));
-  const rail = useTransform(scrollYProgress, [0, 1], [0, 1]);
-  const hint = useTransform(scrollYProgress, [0, 0.06], [1, 0]);
+type Props = { hero: Hero; chapters: [string, string][]; db: string; scrollHint: string };
 
+export function Story(props: Props) {
+  const still = useStill();
+  const { hero, chapters } = props;
   if (still) {
     return <section className="story-static">
       <div className="story-static-copy">{hero.head}{hero.intro}{hero.actions}</div>
@@ -49,6 +45,21 @@ export function Story({ hero, chapters, db, scrollHint }: { hero: Hero; chapters
       <ol className="story-static-list">{chapters.map(([t, b]) => <li key={t}><h2>{t}</h2><p>{b}</p></li>)}</ol>
     </section>;
   }
+  // Componente próprio: o useScroll nasce junto com a seção, então volta a seguir a rolagem
+  // quando a versão animada é montada de novo (ex.: "reduzir movimento" desligado com a página aberta).
+  return <StoryMotion {...props} />;
+}
+
+function StoryMotion({ hero, chapters, db, scrollHint }: Props) {
+  const ref = useRef<HTMLElement>(null);
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
+  const [chapter, setChapter] = useState(0);
+  useMotionValueEvent(scrollYProgress, "change", (v) => setChapter(chapterOf(v)));
+  const rail = useTransform(scrollYProgress, [0, 1], [0, 1]);
+  const hint = useTransform(scrollYProgress, [0, 0.06], [1, 0]);
+
+  // Ao montar no meio da página, já começa no capítulo certo.
+  useEffect(() => { setChapter(chapterOf(scrollYProgress.get())); }, []);
 
   const slide = chapter === 0 ? hero.intro : <>
     <span className="story-n">0{chapter}</span>
