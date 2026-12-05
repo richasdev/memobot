@@ -1,8 +1,9 @@
 import { type ReactNode, useEffect, useState } from "react";
-import { AnimatePresence, MotionConfig, motion, useScroll, useMotionValueEvent } from "motion/react";
+import { MotionConfig, motion, useScroll, useMotionValueEvent } from "motion/react";
 import { type Lang, dicts, initialLang, langs } from "./i18n";
 import { Mascot } from "./Mascot";
-import { HeroDemo } from "./HeroDemo";
+import { Story } from "./Story";
+import { ScrollDemo } from "./ScrollDemo";
 import { CalcDemo, ChartDemo } from "./Blocks";
 import { Install } from "./Install";
 
@@ -53,20 +54,21 @@ export function App() {
 
       <main id="top">
         <span id="content" tabIndex={-1} />
-        <section className="hero">
-          <div className="hero-copy">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.h1 key={lang} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.35, ease }}>{t.hero.title}</motion.h1>
-            </AnimatePresence>
+        <Story
+          chapters={t.story.chapters} db={t.story.db} scrollHint={t.story.scroll}
+          hero={<>
+            <p className="kicker">{t.hero.kicker}</p>
+            <h1>{t.hero.title}</h1>
             <p className="sub">{t.hero.sub}</p>
             <div className="cta">
               <a className="btn" href={DOWNLOAD}>{t.hero.download} <span aria-hidden="true">↓</span></a>
               <a className="link" href={REPO}>{t.hero.source} →</a>
             </div>
             <p className="meta">{t.hero.meta}</p>
-          </div>
-          <Reveal className="hero-demo" delay={0.15}><HeroDemo lang={lang} /></Reveal>
-        </section>
+          </>}
+        />
+
+        <ScrollDemo lang={lang} />
 
         <section id="why" className="section">
           <Reveal><h2>{t.why.title}</h2><p className="lead">{t.why.lead}</p></Reveal>

@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
+import type { MotionValue } from "motion/react";
 import { animate, createTimeline, stagger, utils } from "animejs";
 import { type Lang, dicts, money } from "./i18n";
 import { Mascot } from "./Mascot";
 
 /** Janela do app desenhada em HTML: digita um título, abre o menu "/", insere a tabela e soma o total.
- *  Tudo com anime.js; com "reduzir movimento" mostra só o estado final. */
-export function HeroDemo({ lang }: { lang: Lang }) {
+ *  Tudo com anime.js; com "reduzir movimento" mostra só o estado final.
+ *  Com `progress` (0..1), a linha do tempo não toca sozinha: segue o scroll, para frente e para trás. */
+export function HeroDemo({ lang, progress }: { lang: Lang; progress?: MotionValue<number> }) {
   const d = dicts[lang].demo;
   const root = useRef<HTMLDivElement>(null);
   const total = d.rows.reduce((s, [, q, p]) => s + q * p, 0);
@@ -25,25 +27,28 @@ export function HeroDemo({ lang }: { lang: Lang }) {
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
       title.textContent = d.title; utils.set(menu, { opacity: 0 }); utils.set(slash, { opacity: 0 }); totalEl.textContent = money(lang, total); return;
     }
-    const typed = { n: 0 }; const sum = { v: 0 };
+    const typed = { n: 0 }; const sum = { v: 0 }; const sel = { i: 0 };
     const reset = () => {
-      typed.n = 0; sum.v = 0; title.textContent = ""; totalEl.textContent = money(lang, 0); setSel(0);
+      typed.n = 0; sum.v = 0; sel.i = 0; title.textContent = ""; totalEl.textContent = money(lang, 0); setSel(0);
       utils.set(slash, { opacity: 0 }); utils.set(menu, { opacity: 0, translateY: -4, scale: 0.98 }); utils.set(rows, { opacity: 0, translateY: 6 });
     };
     reset();
     const blink = animate(caret, { opacity: [1, 0], duration: 530, ease: "steps(1)", loop: true, alternate: true });
-    const tl = createTimeline({ loop: true, loopDelay: 2600, onLoop: reset })
+    const scrub = !!progress;
+    // A seleção do menu é um número animado (e não um callback), para funcionar também ao voltar o scroll.
+    const tl = createTimeline(scrub ? { autoplay: false } : { loop: true, loopDelay: 2600, onLoop: reset })
       .add(typed, { n: d.title.length, duration: d.title.length * 70, ease: "linear", onUpdate: () => { title.textContent = d.title.slice(0, Math.round(typed.n)); } }, 400)
       .add(slash, { opacity: [0, 1], duration: 1 }, "+=420")
       .add(menu, { opacity: [0, 1], translateY: [-4, 0], scale: [0.98, 1], duration: 220, ease: "outQuad" }, "+=120")
-      .call(() => setSel(1), "+=420")
-      .call(() => setSel(2), "+=260")
+      .add(sel, { i: 2, duration: 700, ease: "steps(2)", onUpdate: () => setSel(Math.round(sel.i)) }, "+=300")
       .add(menu, { opacity: 0, duration: 140 }, "+=420")
       .add(slash, { opacity: 0, duration: 1 }, "<")
       .add(rows, { opacity: [0, 1], translateY: [6, 0], duration: 360, delay: stagger(90), ease: "outQuart" }, "+=60")
       .add(sum, { v: total, duration: 900, ease: "outExpo", onUpdate: () => { totalEl.textContent = money(lang, sum.v); } }, "-=200");
-    return () => { tl.revert(); blink.revert(); };
-  }, [lang, d, total]);
+    const unsub = progress?.on("change", (v) => tl.seek(Math.max(0, Math.min(1, v)) * tl.duration));
+    if (progress) tl.seek(progress.get() * tl.duration);
+    return () => { unsub?.(); tl.revert(); blink.revert(); };
+  }, [lang, d, total, progress]);
 
   return (
     <div className="demo" ref={root} aria-hidden="true" data-ui>
