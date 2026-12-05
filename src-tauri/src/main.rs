@@ -449,6 +449,9 @@ fn set_app_icon(app: tauri::AppHandle, name: String) -> Result<(), String> {
             "caderno" => Some(include_bytes!("../icons/alt/caderno.png")),
             "grafite" => Some(include_bytes!("../icons/alt/grafite.png")),
             "nota" => Some(include_bytes!("../icons/alt/nota.png")),
+            "original" => Some(include_bytes!("../icons/alt/original.png")),
+            "traco-claro" => Some(include_bytes!("../icons/alt/traco-claro.png")),
+            "traco-escuro" => Some(include_bytes!("../icons/alt/traco-escuro.png")),
             _ => return Err(format!("Ícone desconhecido: {name}")),
         };
         app.run_on_main_thread(move || {

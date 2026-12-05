@@ -12,6 +12,9 @@ iconutil -c icns "$set" -o "$out/icon.icns"
 png icon-pautado.svg 512 "$out/icon.png"
 # Alternate Dock icons (Settings → Aparência → Ícone do app) and their thumbnails for the settings screen.
 mkdir -p "$out/alt" ../../../web/src/ui/settings/app-icons
-for n in caderno grafite nota; do png icon-$n.svg 1024 "$out/alt/$n.png"; done
-for n in pautado caderno grafite nota; do png icon-$n.svg 128 ../../../web/src/ui/settings/app-icons/$n.png; done
+for n in caderno grafite nota traco-claro traco-escuro; do png icon-$n.svg 1024 "$out/alt/$n.png"; done
+for n in pautado caderno grafite nota traco-claro traco-escuro; do png icon-$n.svg 128 ../../../web/src/ui/settings/app-icons/$n.png; done
+# Original orange notebook icon (bitmap only; kept from the first release).
+cp icon-original.png "$out/alt/original.png"
+sips -z 128 128 icon-original.png --out ../../../web/src/ui/settings/app-icons/original.png >/dev/null
 rm -rf "$tmp"

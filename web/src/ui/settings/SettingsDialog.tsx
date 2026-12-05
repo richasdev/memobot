@@ -1,13 +1,16 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { type AppIconPref, type Settings, defaults, resetSettings, settings, updateSettings } from "./store";
+import { type AppIconPref, type Settings, canSetAppIcon, defaults, resetSettings, settings, updateSettings } from "./store";
 import iconPautado from "./app-icons/pautado.png";
 import iconCaderno from "./app-icons/caderno.png";
 import iconGrafite from "./app-icons/grafite.png";
 import iconNota from "./app-icons/nota.png";
+import iconOriginal from "./app-icons/original.png";
+import iconTracoClaro from "./app-icons/traco-claro.png";
+import iconTracoEscuro from "./app-icons/traco-escuro.png";
 
-const appIcons: [AppIconPref, string, string][] = [["pautado", "Pautado", iconPautado], ["caderno", "Caderno", iconCaderno], ["grafite", "Grafite", iconGrafite], ["nota", "Nota", iconNota]];
+const appIcons: [AppIconPref, string, string][] = [["pautado", "Pautado", iconPautado], ["caderno", "Caderno", iconCaderno], ["grafite", "Grafite", iconGrafite], ["nota", "Nota", iconNota], ["original", "Original", iconOriginal], ["traco-claro", "Traço claro", iconTracoClaro], ["traco-escuro", "Traço escuro", iconTracoEscuro]];
 
 type Section = "aparencia" | "editor" | "captura" | "backup" | "atalhos";
 const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["backup", "Backup"], ["atalhos", "Atalhos"]];
@@ -32,6 +35,17 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
+  // Setas, Home e End movem a seleção dentro do grupo de ícones (padrão de radiogroup).
+  const iconKeys = (e: KeyboardEvent) => {
+    const ids = appIcons.map(([v]) => v); const i = ids.indexOf(s().appIcon); let next = i;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (i + 1) % ids.length;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = (i - 1 + ids.length) % ids.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = ids.length - 1;
+    else return;
+    e.preventDefault(); set({ appIcon: ids[next] });
+    (e.currentTarget as HTMLElement).querySelector<HTMLButtonElement>(`[data-icon="${ids[next]}"]`)?.focus();
+  };
   const [shortcutDraft, setShortcutDraft] = createSignal(s().quickCaptureShortcut);
   const [captureStatus, setCaptureStatus] = createSignal("");
   const [backupStatus, setBackupStatus] = createSignal(localStorage.getItem("memobot.backupStatus") || "Nenhum backup feito ainda.");
@@ -102,13 +116,15 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
         <header class="set-head"><h2>{sections.find(([id]) => id === section())![1]}</h2><button class="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={props.onClose}>×</button></header>
 
         <Show when={section() === "aparencia"}>
-          <div class="set-row column">
-            <div class="set-text"><strong>Ícone do app</strong><span>Troca o ícone no Dock enquanto o Memobot está aberto. O Finder mostra sempre o padrão.</span></div>
-            <div class="icon-cards" role="radiogroup" aria-label="Ícone do app">
-              <For each={appIcons}>{([v, l, src]) =>
-                <button role="radio" aria-checked={s().appIcon === v} class="icon-card" classList={{ on: s().appIcon === v }} onClick={() => set({ appIcon: v })}><img src={src} alt="" width="56" height="56"/><small>{l}</small></button>}</For>
+          <Show when={canSetAppIcon}>
+            <div class="set-row column">
+              <div class="set-text"><strong>Ícone do app</strong><span>Aparece no Dock enquanto o Memobot está aberto. Finder, Launchpad e o Dock com o app fechado mostram sempre o Pautado.</span></div>
+              <div class="icon-cards" role="radiogroup" aria-label="Ícone do app" onKeyDown={iconKeys}>
+                <For each={appIcons}>{([v, l, src]) =>
+                  <button role="radio" aria-checked={s().appIcon === v} tabIndex={s().appIcon === v ? 0 : -1} data-icon={v} class="icon-card" classList={{ on: s().appIcon === v }} onClick={() => set({ appIcon: v })}><img src={src} alt="" width="56" height="56"/><small>{l}</small></button>}</For>
+              </div>
             </div>
-          </div>
+          </Show>
           <Row title="Tema" hint="Sistema segue o macOS."><Segmented label="Tema" value={s().theme} options={[["light", "Claro"], ["dark", "Escuro"], ["system", "Sistema"]]} onChange={(theme) => set({ theme })}/></Row>
           <div class="set-row column">
             <div class="set-text"><strong>Fonte das páginas</strong></div>

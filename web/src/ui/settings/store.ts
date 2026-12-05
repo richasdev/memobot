@@ -7,7 +7,7 @@ export type FontPref = "sans" | "serif" | "mono";
 export type SizePref = "small" | "default" | "large";
 export type WidthPref = "normal" | "wide" | "full";
 export type DensityPref = "compact" | "default" | "relaxed";
-export type AppIconPref = "pautado" | "caderno" | "grafite" | "nota";
+export type AppIconPref = "pautado" | "caderno" | "grafite" | "nota" | "original" | "traco-claro" | "traco-escuro";
 
 export type Settings = {
   theme: ThemePref; appIcon: AppIconPref; font: FontPref; size: SizePref; width: WidthPref; density: DensityPref;
@@ -60,9 +60,11 @@ if (typeof document !== "undefined") apply(settings());
 
 // Ícone do app no Dock (só no app nativo). O padrão é o ícone do pacote; os outros trocam enquanto o app está aberto.
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+/** Só o app nativo no macOS troca o ícone do Dock; fora dele o seletor fica oculto. */
+export const canSetAppIcon = isDesktop && /Mac/.test(navigator.userAgent);
 let shownIcon: AppIconPref = "pautado";
 const applyIcon = (icon: AppIconPref) => {
-  if (!isDesktop || icon === shownIcon) return;
+  if (!canSetAppIcon || icon === shownIcon) return;
   shownIcon = icon;
   void invoke("set_app_icon", { name: icon }).catch(() => { shownIcon = "pautado"; });
 };
