@@ -10,10 +10,14 @@ const focusable = "button:not(:disabled),input:not(:disabled),textarea:not(:disa
 export function dialog(el: HTMLElement, close: () => void) {
   const opener = document.activeElement as HTMLElement | null;
   const items = () => [...el.querySelectorAll<HTMLElement>(focusable)].filter((item) => item.offsetParent !== null);
-  requestAnimationFrame(() => {
+  // Microtarefa, não requestAnimationFrame: o ref roda antes de a janela entrar no DOM, e ela entra no
+  // mesmo ciclo síncrono. rAF atrasa (ou nem roda) com a janela do app em segundo plano.
+  const enter = (tries = 0) => {
+    if (!el.isConnected) { if (tries < 20) setTimeout(() => enter(tries + 1), 10); return; }
     if (el.contains(document.activeElement)) return;
     (el.querySelector<HTMLElement>("[data-autofocus]") ?? items()[0] ?? el).focus();
-  });
+  };
+  queueMicrotask(enter);
   const key = (event: KeyboardEvent) => {
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key !== "Tab") return;
@@ -27,6 +31,6 @@ export function dialog(el: HTMLElement, close: () => void) {
   document.addEventListener("keydown", key, true);
   onCleanup(() => {
     document.removeEventListener("keydown", key, true);
-    if (opener?.isConnected) requestAnimationFrame(() => opener.focus());
+    queueMicrotask(() => { if (opener?.isConnected && ![...document.querySelectorAll("[aria-modal=\"true\"]")].some((other) => other !== el)) opener.focus(); });
   });
 }

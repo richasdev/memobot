@@ -17,6 +17,8 @@ export function OptionsBall(props: Props) {
     { icon: "archive", label: "Exportar tudo", run: props.exportSpace },
     { icon: "gear", label: "Configurações", run: props.openSettings, hint: "⌘," },
   ];
+  // Ao escolher uma opção, o menu fecha e o foco volta à bolinha antes da ação: uma janela aberta em seguida
+  // (Lixeira, Importar) guarda a bolinha como origem e devolve o foco a ela ao fechar.
   const close = (focusBall = false) => { setOpen(false); if (focusBall) ball.focus(); };
   const toggle = () => {
     if (open()) { close(); return; }
@@ -38,7 +40,7 @@ export function OptionsBall(props: Props) {
     <Show when={open()}>
       <div class="options-menu" role="menu" aria-label="Opções" ref={menu} onKeyDown={keys}>
         {/* Index (e não For): trocar o tema muda só o rótulo, sem recriar o botão, e o foco fica nele. */}
-        <Index each={items()}>{(item) => <button role="menuitem" onClick={() => { item().run(); if (!item().keep) close(); }}><Icon name={item().icon}/><span>{item().label}</span><Show when={item().hint}><kbd>{item().hint}</kbd></Show></button>}</Index>
+        <Index each={items()}>{(item) => <button role="menuitem" onClick={() => { if (!item().keep) close(true); item().run(); }}><Icon name={item().icon}/><span>{item().label}</span><Show when={item().hint}><kbd>{item().hint}</kbd></Show></button>}</Index>
       </div>
     </Show>
     <button ref={ball} class="options-ball" classList={{ open: open() }} aria-label="Opções" aria-haspopup="menu" aria-expanded={open()} title="Opções" onClick={toggle} onKeyDown={(event) => { if (event.key === "ArrowUp" && !open()) { event.preventDefault(); toggle(); } }}><Icon name="more"/></button>
