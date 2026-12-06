@@ -66,7 +66,18 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .row-actions button{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:13px}
 .children{padding-left:14px}
 
-.sidebar-footer{margin-top:auto;padding-top:6px;border-top:1px solid var(--line)}
+.sidebar-footer{margin-top:auto;padding-top:8px}
+/* Bolinha de opções: discreta no canto; as opções sobem num cartão. */
+.options-ball-wrap{position:relative;display:flex}
+.options-ball{display:grid;place-items:center;width:32px;height:32px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--bg);color:var(--soft);cursor:pointer;box-shadow:0 1px 2px rgb(0 0 0 / .06);transition:background-color .12s,color .12s,transform .18s}
+.options-ball:hover,.options-ball.open{background:var(--hover);color:var(--text)}
+.options-ball.open{transform:rotate(90deg)}
+.options-menu{position:absolute;left:0;bottom:42px;z-index:20;display:flex;flex-direction:column;width:220px;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:0 12px 32px rgb(0 0 0 / .14),0 1px 3px rgb(0 0 0 / .06);transform-origin:bottom left}
+.options-menu button{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border:0;border-radius:7px;background:transparent;color:var(--text);font-size:14px;text-align:left;cursor:pointer}
+.options-menu button .ui-icon{color:var(--soft)}
+.options-menu button:hover,.options-menu button:focus-visible{background:var(--hover);outline:0}
+.options-menu kbd{margin-left:auto;font:11px var(--font);color:var(--muted)}
+@media (prefers-reduced-motion:reduce){.options-ball{transition:none}.options-ball.open{transform:none}}
 
 /* Workspace */
 .workspace{min-width:0;flex:1;display:flex;flex-direction:column;overflow:auto}

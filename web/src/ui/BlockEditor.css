@@ -8,21 +8,12 @@
 .block-controls{position:absolute;left:0;right:0;top:0;height:0;opacity:0;pointer-events:none;transition:opacity .12s ease;z-index:2}
 .block-row:hover .block-controls,.block-controls:focus-within{opacity:1}
 .block-row:hover .block-controls>*,.block-controls:focus-within>*{pointer-events:auto}
-.block-controls .block-grip{position:absolute;left:-40px;top:3px;height:26px!important;min-width:18px!important;padding:0!important}
-.block-controls .block-add{position:absolute;left:-22px;top:5px;min-width:20px!important;padding:0!important}
-/* Tipo do bloco e × só aparecem ao apontar para o ⠿ (ou ao chegar neles pelo teclado), num menu logo acima da alça,
-   e nunca ficam sobre o texto da linha em que se está escrevendo. */
-.block-editor .block-controls select,.block-editor .block-controls .block-remove{position:absolute;top:-21px;height:24px;display:none;background:var(--bg,#fff);box-shadow:0 1px 4px rgb(0 0 0 / .14),0 0 0 1px var(--line)}
-.block-editor .block-controls select{left:-40px;width:88px;max-width:none;border-radius:6px 0 0 6px;padding:0 4px;opacity:1}
-.block-editor .block-controls .block-remove{left:48px;min-width:24px;border-radius:0 6px 6px 0!important}
-.block-editor .block-controls:has(.block-grip:hover) select,.block-editor .block-controls:has(.block-grip:hover) .block-remove,
-.block-editor .block-controls:has(select:hover) select,.block-editor .block-controls:has(select:hover) .block-remove,
-.block-editor .block-controls:has(.block-remove:hover) select,.block-editor .block-controls:has(.block-remove:hover) .block-remove,
-.block-editor .block-controls:focus-within select,.block-editor .block-controls:focus-within .block-remove{display:block}
+/* Como no Notion: + (adicionar bloco abaixo, abre o menu) e ⠿ (clique: opções do bloco; arraste: mover). */
+.block-controls .block-add{position:absolute;left:-44px;top:4px;display:grid;place-items:center;width:22px!important;min-width:0!important;padding:0!important}
+.block-controls .block-grip{position:absolute;left:-22px;top:4px;width:18px!important;min-width:0!important;padding:0!important}
 .block-controls button{border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:4px;height:24px;min-width:22px;padding:0 3px}
 .block-controls button:hover{background:var(--hover);color:var(--text)}
 .block-grip{cursor:grab!important;font-size:16px}
-.block-controls select{max-width:82px;border:0;background:transparent;color:var(--muted);font-size:10px;opacity:.75}
 .block-text-wrap{display:flex;align-items:flex-start;gap:10px;min-height:32px}
 .block-text-wrap textarea,.block-callout textarea{display:block;flex:1;width:100%;min-height:30px;padding:2px 0;resize:none;overflow:hidden;border:0;outline:0;background:transparent;color:var(--text);font:inherit;line-height:inherit}
 .block-text-wrap textarea::placeholder,.block-callout textarea::placeholder{color:var(--faint)}
@@ -57,8 +48,24 @@
 .block-tail{min-height:30vh;cursor:text}
 .block-new{margin:7px 0 0;padding:6px 9px;border:1px solid var(--line);border-radius:5px;color:var(--muted);background:transparent;font:inherit;font-size:13px;cursor:pointer;opacity:.75}
 .block-new:hover{background:var(--hover);color:var(--text);opacity:1}
-.block-command{position:absolute;z-index:30;left:0;top:34px;display:flex;flex-direction:column;max-height:270px;min-width:180px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:7px;background:var(--bg);box-shadow:0 8px 28px #0002}
-.block-command button{padding:7px 9px;border:0;border-radius:4px;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit;font-size:13px}
-.block-command button:hover,.block-command button[aria-selected=true]{background:var(--hover)}
-.block-command-query,.block-command-empty{padding:7px 9px;color:var(--muted);font-size:12px}
+/* Menu "/" e menu do bloco: ícone em quadradinho, nome, o que faz e o atalho. */
+.block-command{position:absolute;z-index:30;left:0;top:34px;display:flex;flex-direction:column;width:300px;max-height:min(380px,60vh);overflow:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg);box-shadow:0 10px 32px rgb(0 0 0 / .14),0 1px 3px rgb(0 0 0 / .06)}
+.block-command.turn{left:-22px;width:260px}
+.block-command button{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit;font-size:14px}
+.block-command.turn button{min-height:34px}
+.block-command button[aria-selected=true]{background:var(--hover)}
+.block-command-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--soft)}
+.block-command.turn .block-command-icon{width:26px;height:26px;border:0;background:transparent}
+.block-command-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.block-command-text small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.block-command.turn .block-command-text small{display:none}
+.block-command kbd{flex:none;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.block-command button.current .block-command-text span::after{content:" ✓";color:var(--muted)}
+.block-command button.danger{color:#c4443b}.block-command button.danger .block-command-icon{color:#c4443b}
+.block-command-group{padding:8px 8px 3px;color:var(--muted);font-size:11.5px;font-weight:550}
+.block-command-query,.block-command-empty{padding:6px 8px 2px;color:var(--muted);font-size:12px}
+.block-command-query b{color:var(--text);font-weight:550}
+.block-command-empty{padding-bottom:8px}
 @media(prefers-reduced-motion:reduce){.block-controls{transition:none}}
+.block-command:focus{outline:0}
+.block-command:focus-visible{box-shadow:0 10px 32px rgb(0 0 0 / .14),0 0 0 2px color-mix(in srgb,var(--text) 35%,transparent)}
