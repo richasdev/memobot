@@ -141,6 +141,9 @@ export function BlockEditor(props: Props) {
     }
     const current = blocks().find((b) => b.id === blockId);
     if (!turn || !current) { change(blockId, { kind: item.kind, text: "", ...(item.kind === "code" ? { language: "" } : {}), ...(item.kind === "toggle" ? { title: "Detalhes" } : {}) }); focusAt(blockId, 0); return; }
+    // Imagem e divisor não convertem de/para conteúdo: com algo escrito, o bloco fica e o novo entra logo abaixo.
+    const media = (kind: Kind) => kind === "image" || kind === "divider";
+    if ((media(item.kind) || media(current.kind)) && item.kind !== current.kind && (current.text.trim() || current.title?.trim())) { add(item.kind, blockId); return; }
     // O título do toggle não se perde: vai para a primeira linha do texto.
     const text = current.kind === "toggle" && item.kind !== "toggle" ? [current.title?.trim(), current.text].filter(Boolean).join("\n") : current.text;
     const next: Block = { id: blockId, kind: item.kind, text, ...(item.kind === "code" ? { language: current.language ?? "" } : {}), ...(item.kind === "toggle" ? { title: current.title || "Detalhes" } : {}) };
@@ -279,7 +282,7 @@ export function BlockEditor(props: Props) {
     <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
       <div class="block-controls">
         <button class="block-add" aria-label="Adicionar bloco abaixo" title="Adicionar bloco abaixo" onClick={() => add("paragraph", block.id, true)}><Icon name="plus" size={16}/></button>
-        <button class="block-grip" draggable="true" aria-label="Opções do bloco" aria-haspopup="listbox" aria-expanded={command()?.id === block.id && command()?.mode === "turn"} title="Clique para opções · arraste para mover" onClick={() => { if (command()?.id === block.id && command()?.mode === "turn") { setCommand(null); return; } setCommand({ id: block.id, index: 0, query: "", mode: "turn" }); fieldOf(block.id)?.focus(); }} onDragStart={(event) => { setCommand(null); event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
+        <button class="block-grip" draggable="true" aria-label="Opções do bloco" aria-haspopup="listbox" aria-expanded={command()?.id === block.id && command()?.mode === "turn"} title="Clique para opções · arraste para mover" onClick={() => { if (command()?.id === block.id && command()?.mode === "turn") { setCommand(null); return; } setCommand({ id: block.id, index: 0, query: "", mode: "turn" }); const field = fieldOf(block.id); if (field) field.focus(); else requestAnimationFrame(() => document.getElementById(`cmd-${block.id}`)?.focus()); }} onDragStart={(event) => { setCommand(null); event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
       </div>
       <Show when={block.kind === "divider"} fallback={
         <Show when={block.kind === "image"} fallback={
@@ -305,7 +308,7 @@ export function BlockEditor(props: Props) {
           <div class="block-image"><input value={block.title ?? ""} aria-label="Texto alternativo da imagem" placeholder="Descrição da imagem" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/><input value={block.text} aria-label="Endereço da imagem" placeholder="URL ou anexo" onInput={(event) => change(block.id, { text: event.currentTarget.value })}/></div>
         </Show>
       }><hr/></Show>
-      <Show when={command()?.id === block.id}><div class="block-command" id={`cmd-${block.id}`} classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>
+      <Show when={command()?.id === block.id}><div class="block-command" id={`cmd-${block.id}`} tabIndex={-1} aria-activedescendant={commandItems().length ? optionId(block.id, command()!.index) : undefined} classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>
         <div class="block-command-query">{command()?.query ? <>Buscar: <b>{command()?.query}</b></> : command()?.mode === "turn" ? "Transformar em" : "Inserir bloco · digite para filtrar"}</div>
         <For each={commandItems()}>{(item, commandIndex) => { const first = () => commandIndex() === 0 || groupOf(commandItems()[commandIndex() - 1]) !== groupOf(item); const info = item.type === "kind" ? kindInfo[item.kind] : null; return <>
           <Show when={!command()?.query && first()}><div class="block-command-group">{groupOf(item)}</div></Show>

@@ -67,3 +67,5 @@
 .block-command-query b{color:var(--text);font-weight:550}
 .block-command-empty{padding-bottom:8px}
 @media(prefers-reduced-motion:reduce){.block-controls{transition:none}}
+.block-command:focus{outline:0}
+.block-command:focus-visible{box-shadow:0 10px 32px rgb(0 0 0 / .14),0 0 0 2px color-mix(in srgb,var(--text) 35%,transparent)}
