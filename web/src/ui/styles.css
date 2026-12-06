@@ -17,7 +17,7 @@
 body{margin:0;background:var(--bg)}
 button,input,textarea{font:inherit;color:inherit}
 button{cursor:pointer}
-button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-offset:-2px;border-radius:4px}
+button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-offset:-2px}
 ::selection{background:var(--press)}
 
 .shell{height:100vh;display:flex;background:var(--bg);color:var(--text);transition:background .15s,color .15s}
@@ -42,7 +42,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 
 .side-item{display:flex;align-items:center;gap:8px;width:100%;height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--soft);font-size:14px;text-align:left}
 .side-item:hover{background:var(--hover);color:var(--text)}
-.side-icon{width:18px;text-align:center;color:var(--muted)}
+.side-icon{display:grid;place-items:center;width:18px;color:var(--muted)}
 
 .nav-caption{display:flex;align-items:center;height:28px;margin-top:14px;padding:0 4px 0 8px;color:var(--muted);font-size:12px;font-weight:500}
 .nav-caption span{flex:1}
@@ -64,6 +64,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .row-actions{display:flex;gap:1px;opacity:0}
 .page-row:hover .row-actions,.page-row:focus-within .row-actions{opacity:1}
 .row-actions button{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:13px}
+.row-actions button[aria-pressed="true"]{color:var(--text)}
 .children{padding-left:14px}
 
 .sidebar-footer{margin-top:auto;padding-top:8px}
@@ -189,7 +190,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .shell.sidebar-hidden .topbar{padding-left:80px}
 .save-error{height:26px;padding:0 8px;margin-right:4px;border:1px solid var(--text);border-radius:5px;background:transparent;color:var(--text);font-size:13px;font-weight:500}
 .save-error:hover{background:var(--hover)}
-.ghost.strong{color:var(--soft);border:1px solid var(--line)}
+.ghost.strong{display:inline-flex;align-items:center;gap:7px;color:var(--soft);border:1px solid var(--line)}
 .slash-menu{max-height:320px;overflow:auto}
 .slash-menu button.selected{background:var(--hover)}
 .slash-empty{margin:4px 8px 6px;color:var(--muted);font-size:13px}
@@ -247,19 +248,19 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .wiki-menu{position:fixed;z-index:80;width:min(320px,calc(100vw - 24px));max-height:260px;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 28px #0002}
 .wiki-menu>strong{display:block;padding:7px 9px;color:var(--muted);font-size:11px;font-weight:500}
 .wiki-menu button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
-.wiki-menu button>span{color:var(--muted)}
+.wiki-menu button>.ui-icon{flex:none;color:var(--muted)}
 .wiki-menu button:hover,.wiki-menu button.selected{background:var(--hover)}
 .wiki-empty{margin:4px;padding:8px;color:var(--muted);font-size:13px}
 .backlinks{width:100%;max-width:788px;margin:24px auto 0;padding:0 40px 40px}
 .backlinks h2{margin:0 0 8px;color:var(--muted);font-size:12px;font-weight:600;letter-spacing:.02em}
 .backlinks button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
 .backlinks button:hover{background:var(--hover)}
-.backlinks button span{color:var(--muted)}
+.backlinks button .ui-icon{flex:none;color:var(--muted)}
 .backlinks button:focus-visible,.wiki-menu button:focus-visible{outline:2px solid var(--text);outline-offset:1px}
-.template-menu{position:fixed;z-index:70;top:116px;left:12px;width:min(250px,calc(100vw - 24px));max-height:60vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 28px #0002}
+.template-menu{position:fixed;z-index:70;top:140px;left:12px;width:min(250px,calc(100vw - 24px));max-height:60vh;overflow:auto;padding:6px;border:1px solid var(--line);border-radius:8px;background:var(--bg);box-shadow:0 8px 28px #0002}
 .template-menu>strong{display:block;padding:7px 9px;color:var(--muted);font-size:11px;font-weight:500}
-.template-menu button{display:flex;width:100%;align-items:center;gap:9px;padding:8px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;cursor:pointer}
-.template-menu button>span{width:16px;color:var(--muted);text-align:center}
+.template-menu button{display:flex;width:100%;align-items:center;gap:9px;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);text-align:left;font:inherit;font-size:14px;cursor:pointer}
+.template-menu button>.ui-icon{flex:none;color:var(--muted)}
 .template-menu button:hover,.template-menu button:focus-visible{background:var(--hover);outline:0}
 .sidebar .side-item kbd{margin-left:auto;color:var(--muted);font-size:10px}
 .history-dialog{width:min(1000px,calc(100vw - 36px));max-height:min(82vh,820px);overflow:hidden}
@@ -275,6 +276,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .history-compare article{min-width:0;max-height:55vh;overflow:auto;padding:12px;border:1px solid var(--line);border-radius:6px}
 .history-compare h3{margin:0 0 10px;color:var(--muted);font-size:12px;font-weight:600}
 .history-compare pre{margin:10px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 var(--mono)}
+.history-compare pre span{display:block;min-height:1.55em;padding:0 4px;margin:0 -4px;border-radius:3px}
+.history-compare pre .gone{background:color-mix(in srgb,#d4523f 16%,transparent);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 45%,transparent)}
+.history-compare pre .new{background:color-mix(in srgb,#3f9a5c 18%,transparent)}
+.history-same{margin:0 0 12px;color:var(--muted);font-size:13px}
 @media(max-width:700px){.history-layout{grid-template-columns:1fr;max-height:70vh}.history-list{max-height:160px}.history-compare{grid-template-columns:1fr}.history-compare article{max-height:28vh}}
 .reader code{padding:.1em .35em;border-radius:4px;background:var(--hover);font:.85em var(--mono)}
 .reader pre.code{margin:0 0 .8em;padding:14px 16px;border-radius:6px;background:var(--side);overflow:auto;font:13px/1.55 var(--mono)}
@@ -367,7 +372,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .cover-slot{position:relative;z-index:2;width:100%;max-width:788px;margin:0 auto;padding:0 40px;height:0}
 .cover-ghost{position:absolute;top:calc(12vh - 40px);left:40px;display:flex;gap:2px;opacity:0;transition:opacity .12s}
 .workspace:hover .cover-ghost,.cover-ghost:focus-within{opacity:1}
-.cover-ghost button,.cover-actions button{height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--muted);font-size:13px}
+.cover-ghost button,.cover-actions button{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:0;border-radius:5px;background:transparent;color:var(--muted);font-size:13px}
 .cover-ghost button:hover{background:var(--hover);color:var(--text)}
 .cover-slot~.editor{position:relative}
 .cover{position:relative;z-index:3;flex:none;height:min(30vh,280px)}
