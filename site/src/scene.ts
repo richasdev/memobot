@@ -23,7 +23,7 @@ function ruledPage(w: number, h: number, radius: number, title: boolean) {
     roundRect(g, 0, 0, w, h, radius); g.save(); g.clip();
     g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
     g.strokeStyle = RULE; g.lineWidth = Math.max(2, w / 170);
-    for (let y = h * 0.26; y < h; y += h * 0.085) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+    for (let y = h * 0.238; y < h; y += h * 0.0922) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
     g.strokeStyle = MARGIN; g.lineWidth = Math.max(2, w / 140); g.beginPath(); g.moveTo(w * 0.16, 0); g.lineTo(w * 0.16, h); g.stroke();
     if (title) { // um título e duas linhas de texto, para parecer uma nota escrita
       g.fillStyle = INK; roundRect(g, w * 0.22, h * 0.13, w * 0.5, h * 0.05, h * 0.025); g.fill();
@@ -70,15 +70,16 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
   book.add(body);
   const face = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.06, H - 0.06), new THREE.MeshBasicMaterial({ map: ruledPage(1024, 988, 112, false), transparent: true }));
   face.position.z = D / 2 + 0.002; book.add(face);
-  const coilMat = new THREE.MeshStandardMaterial({ color: INK, roughness: 0.35, metalness: 0.2 });
-  for (let i = 0; i < 4; i++) {
-    const coil = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.045, 12, 40), coilMat);
-    coil.rotation.y = Math.PI / 2; coil.position.set(-0.78 + i * 0.52, H / 2, 0); book.add(coil);
-  }
+  // Espiral: quatro cápsulas atravessando a borda de cima, nas mesmas posições do ícone.
+  const coilMat = new THREE.MeshStandardMaterial({ color: INK, roughness: 0.4 });
+  const coilGeo = new THREE.CapsuleGeometry(0.05, 0.3, 6, 16);
+  [-0.61, -0.2, 0.2, 0.61].forEach((x) => {
+    const coil = new THREE.Mesh(coilGeo, coilMat); coil.position.set(x, H / 2 - 0.05, D / 2 + 0.03); book.add(coil);
+  });
   const eyeMat = new THREE.MeshBasicMaterial({ color: INK });
-  const eyes = [-0.36, 0.36].map((x) => { const e = new THREE.Mesh(new THREE.CircleGeometry(0.15, 32), eyeMat); e.scale.set(1, 1.55, 1); e.position.set(x, -0.12, D / 2 + 0.006); book.add(e); return e; });
+  const eyes = [-0.38, 0.38].map((x) => { const e = new THREE.Mesh(new THREE.CircleGeometry(0.17, 40), eyeMat); e.scale.set(1, 1.56, 1); e.position.set(x, -0.16, D / 2 + 0.006); book.add(e); return e; });
   const star = new THREE.Mesh(new THREE.ShapeGeometry(starShape(0.2)), new THREE.MeshBasicMaterial({ color: STAR }));
-  star.position.set(0.82, 0.68, D / 2 + 0.006); book.add(star);
+  star.position.set(0.78, 0.69, D / 2 + 0.006); book.add(star);
 
   // Páginas soltas: saem do caderno, abrem em leque e depois se empilham.
   const N = 14; const pageTex = ruledPage(512, 660, 36, true);
@@ -97,11 +98,15 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
   const shadowTex = canvasTexture(256, 256, (g) => { const r = g.createRadialGradient(128, 128, 0, 128, 128, 128); r.addColorStop(0, "rgba(28,35,48,.28)"); r.addColorStop(1, "rgba(28,35,48,0)"); g.fillStyle = r; g.fillRect(0, 0, 256, 256); });
   const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.9), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
   shadow.position.set(pileAt.x + 0.05, pileAt.y - 0.5, pileAt.z - 0.2); world.add(shadow);
+  // Doca: deitado no mesmo ângulo da pilha, logo acima da última página (afastado pela normal, sem atravessá-la).
+  const dockQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.62, 0.38, 0.06));
+  const dockAt = new THREE.Vector3(pileAt.x - (N - 1) * 0.026, pileAt.y + (N - 1) * 0.045, pileAt.z + (N - 1) * 0.02)
+    .add(new THREE.Vector3(0, 0, 1).applyQuaternion(dockQ).multiplyScalar(0.12));
   const dbLabel = label(dbText); dbLabel.position.set(pileAt.x, pileAt.y - 0.78, 0.9); world.add(dbLabel);
 
   // Ligação MCP: um arco tracejado da pilha até o nó do Claude, com pontos de dados correndo nele.
   const claudeAt = new THREE.Vector3(1.75, 1.6, 0.2);
-  const curve = new THREE.QuadraticBezierCurve3(pileAt.clone().add(new THREE.Vector3(0, 0.55, 0)), new THREE.Vector3(2.85, 0.5, 0.6), claudeAt);
+  const curve = new THREE.QuadraticBezierCurve3(dockAt.clone().add(new THREE.Vector3(0.25, 0.3, 0)), new THREE.Vector3(2.85, 0.5, 0.6), claudeAt);
   const arcGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(80));
   const arc = new THREE.Line(arcGeo, new THREE.LineDashedMaterial({ color: INK, dashSize: 0.09, gapSize: 0.07, transparent: true }));
   arc.computeLineDistances(); world.add(arc);
@@ -118,14 +123,16 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
   const onPointer = (e: PointerEvent) => { pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1); };
   addEventListener("pointermove", onPointer, { passive: true });
 
+  let narrow = false;
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-    const narrow = w / h < 1; // telas estreitas: a cena fica centralizada e menor
-    world.position.set(narrow ? 0 : 1.85, narrow ? 1.5 : 0, 0); world.scale.setScalar(narrow ? 0.62 : 1);
+    narrow = w / h < 1; // telas estreitas: a cena fica centralizada e menor
+    world.scale.setScalar(narrow ? 0.62 : 1);
   };
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 
+  const bookE = new THREE.Euler(), bookQ = new THREE.Quaternion(), bookP = new THREE.Vector3();
   const tmpQ = new THREE.Quaternion(), tmpV = new THREE.Vector3(), inside = new THREE.Vector3(), insideQ = new THREE.Quaternion();
   const frame = (now: number) => {
     raf = requestAnimationFrame(frame);
@@ -134,11 +141,15 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
     const p = shown;
     const t1 = smooth(0.18, 0.44, p), t2 = smooth(0.48, 0.7, p), t3 = smooth(0.74, 0.92, p);
     look.lerp(pointer, Math.min(1, dt * 4));
+    // No celular, a câmera acompanha a pilha e o Claude (que ficam à direita) para não sumirem atrás do texto.
+    if (narrow) world.position.set(-t2 * 0.85, 1.5 - t2 * 0.2, 0); else world.position.set(1.85, 0, 0);
 
-    // Caderno: flutua, inclina para o ponteiro, recua para a esquerda quando as páginas saem.
-    book.position.set(-t2 * 1.6, Math.sin(time * 1.1) * 0.06 + t2 * 0.35, -t1 * 0.6);
-    book.rotation.set(-0.12 + look.y * 0.12 + t1 * 0.15, -0.35 + look.x * 0.25 + t1 * 0.5 - t2 * 0.2, 0.04 - t1 * 0.05);
-    book.scale.setScalar(1 - t2 * 0.25);
+    // Caderno: flutua e inclina para o ponteiro; quando as páginas se empilham, pousa no topo da pilha.
+    const float = Math.sin(time * 1.1) * 0.06 * (1 - t2);
+    bookP.set(0, float, -t1 * 0.6).lerp(dockAt, t2); book.position.copy(bookP);
+    bookE.set(-0.12 + look.y * 0.12 + t1 * 0.15, -0.35 + look.x * 0.25 + t1 * 0.12, 0.04 - t1 * 0.05);
+    bookQ.setFromEuler(bookE).slerp(dockQ, t2); book.quaternion.copy(bookQ);
+    book.scale.setScalar(THREE.MathUtils.lerp(1 - t1 * 0.22, 0.4, t2)); // menor no leque, para as páginas aparecerem
     eyes.forEach((e) => { e.position.x = Math.sign(e.position.x) * 0.36 + look.x * 0.05; e.position.y = -0.12 - look.y * 0.04; });
     const blink = (time % 4.2) < 0.12 ? 0.12 : 1; eyes.forEach((e) => { e.scale.y = 1.55 * blink; });
     star.rotation.z = time * 0.6;
