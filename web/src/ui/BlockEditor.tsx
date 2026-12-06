@@ -50,7 +50,7 @@ function parse(markdown: string): Block[] {
     const bullet = /^[-*+] (.*)$/.exec(line); if (bullet) { result.push({ id: id(), kind: "bullet", text: bullet[1] }); i++; continue; }
     const number = /^\d+\. (.*)$/.exec(line); if (number) { result.push({ id: id(), kind: "number", text: number[1] }); i++; continue; }
     const quote = /^> ?(.*)$/.exec(line); if (quote) { result.push({ id: id(), kind: "quote", text: quote[1] }); i++; continue; }
-    const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(line); if (image) { result.push({ id: id(), kind: "image", title: image[1], text: image[2] }); i++; continue; }
+    const image = /^!\[([^\]]*)\]\(([^)]*)\)$/.exec(line); if (image) { result.push({ id: id(), kind: "image", title: image[1], text: image[2] }); i++; continue; }
     const paragraph = [line]; i++; while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|```|:::|\s*(---|\*\*\*|___)\s*$|- \[[ xX]\] |[-*+] |\d+\. |>)/.test(lines[i])) paragraph.push(lines[i++]);
     result.push({ id: id(), kind: "paragraph", text: paragraph.join("\n") });
   }
@@ -63,7 +63,9 @@ function survives(block: Block): boolean {
   return back.length === 1 && back[0].kind === block.kind && back[0].text === block.text && (block.kind !== "toggle" || (back[0].title ?? "") === (block.title ?? ""));
 }
 
-function serialize(blocks: Block[]): string {
+function serialize(all: Block[]): string {
+  // Imagem sem endereço e sem descrição não vai para o Markdown (como um parágrafo vazio).
+  const blocks = all.filter((block) => block.kind !== "image" || block.text.trim() || block.title?.trim());
   const content = blocks.map((block) => {
     switch (block.kind) {
       case "heading1": return `# ${block.text}`;
@@ -208,8 +210,11 @@ export function BlockEditor(props: Props) {
   /* Teclado do menu aberto. Tab só fecha (nunca escolhe: não pode acionar Excluir sem querer). */
   const menuKeys = (event: KeyboardEvent) => {
     const open = command(); if (!open) return;
-    if (event.key === "Escape") { event.preventDefault(); setCommand(null); }
-    else if (event.key === "Tab") setCommand(null);
+    // Fechar com o foco no próprio menu (imagem, divisor): o foco volta para a alça ⠿ do bloco.
+    const fromList = (document.activeElement as Element | null)?.getAttribute?.("role") === "listbox";
+    const back = () => { if (fromList) document.querySelector<HTMLElement>(`.block-row[data-block-id="${open.id}"] .block-grip`)?.focus(); };
+    if (event.key === "Escape") { event.preventDefault(); setCommand(null); back(); }
+    else if (event.key === "Tab") { setCommand(null); back(); if (fromList) event.preventDefault(); }
     else if (event.key === "Backspace" && !open.query && open.mode !== "turn") { event.preventDefault(); setCommand(null); }
     else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const count = commandItems().length; if (count) { const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + count) % count } : old); } }
     else if (event.key === "Backspace") { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query.slice(0, -1), index: 0 } : old); }
