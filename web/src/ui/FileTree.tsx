@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import type { Page } from "./types";
+import { Icon } from "./icons";
 
 /** Árvore de páginas no estilo Notion: ícone vira seta ao passar o mouse,
  *  guias de recuo, estado aberto/fechado persistente, arrastar para mover e navegação por teclado. */
@@ -109,9 +110,9 @@ export function FileTree(props: TreeProps) {
           <span class="page-title" classList={{ untitled: !page().title }}>{page().title || "Sem título"}</span>
         </button>
         <div class="row-actions">
-          <button title={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-label={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-pressed={!!page().favorite} onClick={() => props.setFavorite(rowProps.id, !page().favorite)}>{page().favorite ? "★" : "☆"}</button>
+          <button title={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-label={page().favorite ? "Remover dos favoritos" : "Adicionar aos favoritos"} aria-pressed={!!page().favorite} onClick={() => props.setFavorite(rowProps.id, !page().favorite)}><Icon name={page().favorite ? "starFill" : "star"} size={14}/></button>
           <button title="Excluir" aria-label="Excluir página" onClick={() => props.remove(rowProps.id)}><TrashIcon/></button>
-          <button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => { toggle(rowProps.id, true); props.add(rowProps.id); }}>＋</button>
+          <button title="Subpágina" aria-label="Adicionar subpágina" onClick={() => { toggle(rowProps.id, true); props.add(rowProps.id); }}><Icon name="plus" size={14}/></button>
         </div>
       </div>
       <Show when={hasKids() && open()}>
