@@ -1,8 +1,9 @@
-import { For, Show, createEffect, createSignal, on } from "solid-js";
+import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import "./BlockEditor.css";
 import { fileToMarkdown } from "./editor/assets";
 import { enter, fitText } from "./motion";
+import { Icon } from "./icons";
 
 type Kind = "paragraph" | "heading1" | "heading2" | "heading3" | "task" | "bullet" | "number" | "quote" | "toggle" | "callout" | "code" | "image" | "divider";
 type Block = { id: string; kind: Kind; text: string; title?: string; language?: string; checked?: boolean };
@@ -10,6 +11,26 @@ type Props = { value: string; onChange: (markdown: string) => void; onContextMen
 const kinds: [Kind, string][] = [["paragraph", "Texto"], ["heading1", "Título grande"], ["heading2", "Subtítulo"], ["heading3", "Seção"], ["bullet", "Lista"], ["number", "Lista numerada"], ["task", "Tarefa"], ["toggle", "Toggle"], ["quote", "Citação"], ["callout", "Callout"], ["divider", "Divisor"], ["code", "Código"], ["image", "Imagem"]];
 /* A página tem um único título (o campo acima do corpo). No corpo, subtítulos são opção de quem escreve: os menus não oferecem h1. */
 const menuKinds = kinds.filter(([kind]) => kind !== "heading1");
+/* Menu "/" e menu do bloco: cada tipo tem ícone, uma frase do que é, o atalho em Markdown e um grupo. */
+const kindInfo: Record<Kind, { icon: string; about: string; hint: string; group: string; words?: string }> = {
+  paragraph: { icon: "text", about: "Escreva normalmente", hint: "", group: "Texto", words: "paragrafo texto" },
+  heading1: { icon: "heading2", about: "Título grande", hint: "#", group: "Texto" },
+  heading2: { icon: "heading2", about: "Título de uma parte", hint: "##", group: "Texto", words: "titulo h2" },
+  heading3: { icon: "heading3", about: "Título menor", hint: "###", group: "Texto", words: "titulo h3" },
+  quote: { icon: "quote", about: "Destaque uma frase", hint: ">", group: "Texto", words: "citacao" },
+  callout: { icon: "callout", about: "Caixa para um aviso", hint: "", group: "Texto", words: "aviso nota destaque" },
+  bullet: { icon: "bullet", about: "Itens com marcador", hint: "-", group: "Listas", words: "lista marcador" },
+  number: { icon: "number", about: "Itens em ordem", hint: "1.", group: "Listas", words: "lista numerada ordem" },
+  task: { icon: "task", about: "Itens para marcar", hint: "[]", group: "Listas", words: "tarefa todo checkbox" },
+  toggle: { icon: "toggle", about: "Conteúdo que abre e fecha", hint: "", group: "Listas", words: "toggle recolher" },
+  image: { icon: "image", about: "Foto ou captura", hint: "", group: "Mídia", words: "imagem foto" },
+  code: { icon: "code", about: "Trecho de código", hint: "```", group: "Mídia", words: "codigo" },
+  divider: { icon: "divider", about: "Linha que separa partes", hint: "---", group: "Mídia", words: "divisor linha" },
+};
+const plain = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase();
+const groupOrder = ["Texto", "Listas", "Mídia"];
+const menuOrder = [...menuKinds].sort((x, y) => groupOrder.indexOf(kindInfo[x[0]].group) - groupOrder.indexOf(kindInfo[y[0]].group));
+type MenuItem = { type: "kind"; kind: Kind; label: string } | { type: "action"; action: "duplicate" | "delete"; label: string };
 const textKinds = new Set<Kind>(["paragraph", "heading1", "heading2", "heading3", "bullet", "number", "task", "quote"]);
 const listKinds = new Set<Kind>(["bullet", "number", "task"]);
 const placeholderOf = (kind: Kind) => kind === "heading1" ? "Título grande" : kind === "heading2" ? "Subtítulo" : kind === "heading3" ? "Seção" : kind === "task" ? "Tarefa" : listKinds.has(kind) ? "Item" : "Escreva, ou digite / para comandos";
@@ -92,11 +113,31 @@ export function BlockEditor(props: Props) {
      recriava o textarea e o foco pulava). */
   const [rows, setRows] = createStore(parse(props.value));
   const blocks = () => rows;
-  const [command, setCommand] = createSignal<{ id: string; index: number; query: string } | null>(null);
-  const commandItems = () => {
-    const q = command()?.query.trim().toLocaleLowerCase();
-    return q ? menuKinds.filter(([, label]) => label.toLocaleLowerCase().includes(q)) : menuKinds;
+  /* mode "insert": aberto pelo "/" ou pelo +, troca o bloco vazio. mode "turn": aberto pela alça ⠿, transforma o bloco sem perder o texto. */
+  const [command, setCommand] = createSignal<{ id: string; index: number; query: string; mode?: "insert" | "turn" } | null>(null);
+  const commandItems = (): MenuItem[] => {
+    const q = plain(command()?.query.trim() ?? "");
+    const kindsList: MenuItem[] = menuOrder.filter(([kind, label]) => !q || plain(label).includes(q) || (kindInfo[kind].words ?? "").includes(q)).map(([kind, label]) => ({ type: "kind", kind, label }));
+    if (command()?.mode !== "turn") return kindsList;
+    const actions: MenuItem[] = [{ type: "action", action: "duplicate", label: "Duplicar" }, { type: "action", action: "delete", label: "Excluir" }];
+    return [...kindsList, ...actions.filter((item) => !q || plain(item.label).includes(q))];
   };
+  const groupOf = (item: MenuItem) => item.type === "kind" ? kindInfo[item.kind].group : "Ações";
+  const choose = (blockId: string, item: MenuItem) => {
+    const turn = command()?.mode === "turn"; setCommand(null);
+    if (item.type === "action") {
+      if (item.action === "delete") { remove(blockId); return; }
+      const list = [...blocks()]; const at = list.findIndex((b) => b.id === blockId); if (at < 0) return;
+      const copy = { ...list[at], id: id() }; list.splice(at + 1, 0, copy); emit(list); focusAt(copy.id, copy.text.length); return;
+    }
+    const current = blocks().find((b) => b.id === blockId);
+    const keepText = turn && current && textKinds.has(item.kind) && (textKinds.has(current.kind) || current.kind === "callout" || current.kind === "toggle");
+    change(blockId, { kind: item.kind, text: keepText ? current!.text : turn ? current?.text ?? "" : "", ...(item.kind === "code" ? { language: current?.language ?? "" } : {}), ...(item.kind === "toggle" ? { title: current?.title || "Detalhes" } : {}) });
+    focusAt(blockId, keepText ? current!.text.length : 0);
+  };
+  // Fecha o menu ao clicar fora dele (ou fora da alça/+ que o abriu).
+  const closeOutside = (event: MouseEvent) => { if (command() && !(event.target as Element).closest?.(".block-command,.block-grip,.block-add")) setCommand(null); };
+  document.addEventListener("mousedown", closeOutside); onCleanup(() => document.removeEventListener("mousedown", closeOutside));
   /* Só reparseia quando o valor vem de fora (troca de página, histórico). Comparar com o que o próprio editor emitiu
      evita desfazer o bloco vazio recém-criado no fim (que o Markdown não guarda). */
   let emitted = props.value;
@@ -112,10 +153,10 @@ export function BlockEditor(props: Props) {
   const fieldOf = (blockId: string) => document.querySelector<HTMLTextAreaElement>(`.block-row[data-block-id="${blockId}"] textarea`);
   // Foco síncrono: o Solid já renderizou o bloco novo; esperar um frame deixava teclas rápidas caírem no bloco anterior.
   const focusAt = (blockId: string, pos: number) => { const put = () => { const field = fieldOf(blockId); if (!field) return false; field.focus(); field.setSelectionRange(pos, pos); return true; }; if (!put()) requestAnimationFrame(put); };
-  const add = (kind: Kind, afterId?: string) => {
+  const add = (kind: Kind, afterId?: string, openMenu = false) => {
     const next = [...blocks()]; const index = afterId ? next.findIndex((block) => block.id === afterId) + 1 : next.length;
     next.splice(index, 0, { id: id(), kind, text: "", ...(kind === "code" ? { language: "" } : {}), ...(kind === "toggle" ? { title: "Detalhes" } : {}) });
-    emit(next); setCommand(null);
+    emit(next); setCommand(openMenu ? { id: next[index].id, index: 0, query: "", mode: "insert" } : null);
     const row = () => document.querySelector<HTMLElement>(`.block-row[data-block-id="${next[index].id}"]`);
     enter(row(), -4, 160);
     requestAnimationFrame(() => row()?.querySelector("textarea")?.focus());
@@ -156,9 +197,10 @@ export function BlockEditor(props: Props) {
     if (event.isComposing || event.key === "Process") return;
     if (command()?.id === block.id) {
       if (event.key === "Escape") { event.preventDefault(); setCommand(null); }
+      else if (event.key === "Backspace" && !command()!.query && command()!.mode !== "turn") { event.preventDefault(); setCommand(null); }
       else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const count = commandItems().length; if (count) { const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + count) % count } : old); } }
       else if (event.key === "Backspace") { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query.slice(0, -1), index: 0 } : old); }
-      else if (event.key === "Enter" || event.key === "Tab") { const selected = commandItems()[command()!.index]; if (selected) { event.preventDefault(); change(block.id, { kind: selected[0], text: "" }); setCommand(null); } }
+      else if (event.key === "Enter" || event.key === "Tab") { const selected = commandItems()[command()!.index]; event.preventDefault(); if (selected) choose(block.id, selected); else setCommand(null); }
       else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query + event.key, index: 0 } : old); }
       return;
     }
@@ -203,7 +245,7 @@ export function BlockEditor(props: Props) {
         if (field) { event.preventDefault(); field.focus(); const pos = event.key === "ArrowUp" ? field.value.length : 0; field.setSelectionRange(pos, pos); return; }
       }
     }
-    if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0, query: "" }); return; }
+    if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0, query: "", mode: "insert" }); return; }
     if (event.key === " " && target.selectionStart === target.value.length) {
       const shortcutKinds: Record<string, Kind> = { "#": "heading2", "##": "heading2", "###": "heading3", "-": "bullet", "[]": "task", ">": "quote", "```": "code" };
       const kind = shortcutKinds[block.text];
@@ -213,10 +255,8 @@ export function BlockEditor(props: Props) {
   return <div class="block-editor" aria-label="Editor em blocos">
     <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
       <div class="block-controls">
-        <button class="block-grip" draggable="true" aria-label="Mover bloco" title="Arraste para mover" onDragStart={(event) => { event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
-        <select aria-label="Tipo de bloco" value={block.kind} onChange={(event) => change(block.id, { kind: event.currentTarget.value as Kind })}>{kinds.filter(([kind]) => kind !== "heading1" || block.kind === "heading1").map(([kind, label]) => <option value={kind}>{label}</option>)}</select>
-        <button class="block-add" aria-label="Inserir bloco depois" title="Inserir bloco depois" onClick={() => add("paragraph", block.id)}>＋</button>
-        <button class="block-remove" aria-label="Excluir bloco" title="Excluir bloco" onClick={() => remove(block.id)}>×</button>
+        <button class="block-add" aria-label="Adicionar bloco abaixo" title="Adicionar bloco abaixo" onClick={() => add("paragraph", block.id, true)}><Icon name="plus" size={16}/></button>
+        <button class="block-grip" draggable="true" aria-label="Opções do bloco" aria-haspopup="listbox" aria-expanded={command()?.id === block.id && command()?.mode === "turn"} title="Clique para opções · arraste para mover" onClick={() => { if (command()?.id === block.id && command()?.mode === "turn") { setCommand(null); return; } setCommand({ id: block.id, index: 0, query: "", mode: "turn" }); fieldOf(block.id)?.focus(); }} onDragStart={(event) => { setCommand(null); event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
       </div>
       <Show when={block.kind === "divider"} fallback={
         <Show when={block.kind === "image"} fallback={
@@ -242,7 +282,18 @@ export function BlockEditor(props: Props) {
           <div class="block-image"><input value={block.title ?? ""} aria-label="Texto alternativo da imagem" placeholder="Descrição da imagem" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/><input value={block.text} aria-label="Endereço da imagem" placeholder="URL ou anexo" onInput={(event) => change(block.id, { text: event.currentTarget.value })}/></div>
         </Show>
       }><hr/></Show>
-      <Show when={command()?.id === block.id}><div class="block-command" role="listbox" aria-label="Inserir bloco"><Show when={command()?.query}><div class="block-command-query">/ {command()?.query}</div></Show><For each={commandItems()}>{([kind, label], commandIndex) => <button role="option" aria-selected={command()?.index === commandIndex()} onMouseEnter={() => setCommand((old) => old ? { ...old, index: commandIndex() } : old)} onMouseDown={(event) => event.preventDefault()} onClick={() => { change(block.id, { kind, text: "" }); setCommand(null); }}>{label}</button>}</For><Show when={commandItems().length === 0}><div class="block-command-empty">Nenhum bloco</div></Show></div></Show>
+      <Show when={command()?.id === block.id}><div class="block-command" classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>
+        <div class="block-command-query">{command()?.query ? <>Buscar: <b>{command()?.query}</b></> : command()?.mode === "turn" ? "Transformar em" : "Inserir bloco · digite para filtrar"}</div>
+        <For each={commandItems()}>{(item, commandIndex) => { const first = () => commandIndex() === 0 || groupOf(commandItems()[commandIndex() - 1]) !== groupOf(item); const info = item.type === "kind" ? kindInfo[item.kind] : null; return <>
+          <Show when={!command()?.query && first()}><div class="block-command-group">{groupOf(item)}</div></Show>
+          <button role="option" classList={{ danger: item.type === "action" && item.action === "delete", current: item.type === "kind" && command()?.mode === "turn" && block.kind === item.kind }} aria-selected={command()?.index === commandIndex()} onMouseMove={() => { if (command()?.index !== commandIndex()) setCommand((old) => old ? { ...old, index: commandIndex() } : old); }} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(block.id, item)}>
+            <span class="block-command-icon"><Icon name={info?.icon ?? (item.type === "action" && item.action === "delete" ? "trash" : "duplicate")}/></span>
+            <span class="block-command-text"><span>{item.label}</span><Show when={info}><small>{info!.about}</small></Show></span>
+            <Show when={info?.hint}><kbd>{info!.hint}</kbd></Show>
+          </button>
+        </>; }}</For>
+        <Show when={commandItems().length === 0}><div class="block-command-empty">Nenhum bloco com “{command()?.query}”</div></Show>
+      </div></Show>
     </div>}</For>
     {/* Como no Notion: clicar no espaço abaixo do último bloco continua escrevendo (sem botão de "adicionar bloco"). */}
     <div class="block-tail" aria-hidden="true" onMouseDown={(event) => { event.preventDefault(); const last = blocks()[blocks().length - 1]; if (last && last.kind === "paragraph" && !last.text) fieldOf(last.id)?.focus(); else add("paragraph"); }}/>
