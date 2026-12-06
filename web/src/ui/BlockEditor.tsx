@@ -57,6 +57,12 @@ function parse(markdown: string): Block[] {
   return result.length ? result : [{ id: id(), kind: "paragraph", text: "" }];
 }
 
+/** O bloco volta igual depois de virar Markdown e ser lido de novo? */
+function survives(block: Block): boolean {
+  const back = parse(serialize([block]));
+  return back.length === 1 && back[0].kind === block.kind && back[0].text === block.text && (block.kind !== "toggle" || (back[0].title ?? "") === (block.title ?? ""));
+}
+
 function serialize(blocks: Block[]): string {
   const content = blocks.map((block) => {
     switch (block.kind) {
@@ -122,6 +128,9 @@ export function BlockEditor(props: Props) {
     const actions: MenuItem[] = [{ type: "action", action: "duplicate", label: "Duplicar" }, { type: "action", action: "delete", label: "Excluir" }];
     return [...kindsList, ...actions.filter((item) => !q || plain(item.label).includes(q))];
   };
+  /* Leitores de tela: o campo em foco aponta para a opção destacada (aria-activedescendant). */
+  const optionId = (blockId: string, index: number) => `cmd-${blockId}-${index}`;
+  const menuAria = (blockId: string) => command()?.id === blockId ? { "aria-controls": `cmd-${blockId}`, "aria-activedescendant": commandItems().length ? optionId(blockId, command()!.index) : undefined } : {};
   const groupOf = (item: MenuItem) => item.type === "kind" ? kindInfo[item.kind].group : "Ações";
   const choose = (blockId: string, item: MenuItem) => {
     const turn = command()?.mode === "turn"; setCommand(null);
@@ -131,11 +140,15 @@ export function BlockEditor(props: Props) {
       const copy = { ...list[at], id: id() }; list.splice(at + 1, 0, copy); emit(list); focusAt(copy.id, copy.text.length); return;
     }
     const current = blocks().find((b) => b.id === blockId);
-    // Divisor e imagem não têm onde guardar texto: com texto no bloco, o novo bloco entra logo abaixo e nada se perde.
-    if (turn && current && (item.kind === "divider" || item.kind === "image") && (current.text.trim() || current.title?.trim())) { add(item.kind, blockId); return; }
-    const keepText = turn && current && textKinds.has(item.kind) && (textKinds.has(current.kind) || current.kind === "callout" || current.kind === "toggle");
-    change(blockId, { kind: item.kind, text: keepText ? current!.text : turn ? current?.text ?? "" : "", ...(item.kind === "code" ? { language: current?.language ?? "" } : {}), ...(item.kind === "toggle" ? { title: current?.title || "Detalhes" } : {}) });
-    focusAt(blockId, keepText ? current!.text.length : 0);
+    if (!turn || !current) { change(blockId, { kind: item.kind, text: "", ...(item.kind === "code" ? { language: "" } : {}), ...(item.kind === "toggle" ? { title: "Detalhes" } : {}) }); focusAt(blockId, 0); return; }
+    // O título do toggle não se perde: vai para a primeira linha do texto.
+    const text = current.kind === "toggle" && item.kind !== "toggle" ? [current.title?.trim(), current.text].filter(Boolean).join("\n") : current.text;
+    const next: Block = { id: blockId, kind: item.kind, text, ...(item.kind === "code" ? { language: current.language ?? "" } : {}), ...(item.kind === "toggle" ? { title: current.title || "Detalhes" } : {}) };
+    // Só transforma se o resultado sobrevive a salvar e reabrir (ex.: uma linha "---" num subtítulo viraria divisor).
+    // Senão, o bloco original fica como está e o novo entra logo abaixo, vazio: nada se perde.
+    if ((text.trim() || current.title?.trim()) && !survives(next)) { add(item.kind, blockId); return; }
+    change(blockId, next);
+    focusAt(blockId, text.length);
   };
   // Fecha o menu ao clicar fora dele (ou fora da alça/+ que o abriu).
   const closeOutside = (event: MouseEvent) => { if (command() && !(event.target as Element).closest?.(".block-command,.block-grip,.block-add")) setCommand(null); };
@@ -274,29 +287,29 @@ export function BlockEditor(props: Props) {
             <Show when={block.kind === "code"} fallback={
               <div class="block-text-wrap" classList={{ [`is-${block.kind}`]: true }}>
                 <Show when={block.kind === "task"}><input type="checkbox" aria-label="Concluir tarefa" checked={block.checked} onChange={(event) => change(block.id, { checked: event.currentTarget.checked })}/></Show>
-                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; fitText(input); change(block.id, { text: input.value }); }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
+                <textarea {...menuAria(block.id)} rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; fitText(input); change(block.id, { text: input.value }); }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
               </div>
             }>
               <div class="block-code">
                 <div class="block-code-header"><span>CODE</span><input value={block.language ?? ""} aria-label="Linguagem do código" placeholder="linguagem" onInput={(event) => change(block.id, { language: event.currentTarget.value })}/></div>
-                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea rows={2} value={block.text} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
+                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea {...menuAria(block.id)} rows={2} value={block.text} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
               </div>
             </Show>
           }>
             <section class={`block-callout ${block.kind}`}>
               <Show when={block.kind === "toggle"}><input class="block-toggle-title" value={block.title ?? ""} placeholder="Título do toggle" aria-label="Título do toggle" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/></Show>
-              <textarea rows={1} value={block.text} placeholder={block.kind === "callout" ? "Escreva uma chamada" : "Conteúdo do toggle"} aria-label={block.kind === "callout" ? "Conteúdo do callout" : "Conteúdo do toggle"} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }}/>
+              <textarea {...menuAria(block.id)} rows={1} value={block.text} placeholder={block.kind === "callout" ? "Escreva uma chamada" : "Conteúdo do toggle"} aria-label={block.kind === "callout" ? "Conteúdo do callout" : "Conteúdo do toggle"} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }}/>
             </section>
           </Show>
         }>
           <div class="block-image"><input value={block.title ?? ""} aria-label="Texto alternativo da imagem" placeholder="Descrição da imagem" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/><input value={block.text} aria-label="Endereço da imagem" placeholder="URL ou anexo" onInput={(event) => change(block.id, { text: event.currentTarget.value })}/></div>
         </Show>
       }><hr/></Show>
-      <Show when={command()?.id === block.id}><div class="block-command" classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>
+      <Show when={command()?.id === block.id}><div class="block-command" id={`cmd-${block.id}`} classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>
         <div class="block-command-query">{command()?.query ? <>Buscar: <b>{command()?.query}</b></> : command()?.mode === "turn" ? "Transformar em" : "Inserir bloco · digite para filtrar"}</div>
         <For each={commandItems()}>{(item, commandIndex) => { const first = () => commandIndex() === 0 || groupOf(commandItems()[commandIndex() - 1]) !== groupOf(item); const info = item.type === "kind" ? kindInfo[item.kind] : null; return <>
           <Show when={!command()?.query && first()}><div class="block-command-group">{groupOf(item)}</div></Show>
-          <button role="option" classList={{ danger: item.type === "action" && item.action === "delete", current: item.type === "kind" && command()?.mode === "turn" && block.kind === item.kind }} aria-selected={command()?.index === commandIndex()} onMouseMove={() => { if (command()?.index !== commandIndex()) setCommand((old) => old ? { ...old, index: commandIndex() } : old); }} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(block.id, item)}>
+          <button role="option" id={optionId(block.id, commandIndex())} tabIndex={-1} classList={{ danger: item.type === "action" && item.action === "delete", current: item.type === "kind" && command()?.mode === "turn" && block.kind === item.kind }} aria-selected={command()?.index === commandIndex()} onMouseMove={() => { if (command()?.index !== commandIndex()) setCommand((old) => old ? { ...old, index: commandIndex() } : old); }} onMouseDown={(event) => event.preventDefault()} onClick={() => choose(block.id, item)}>
             <span class="block-command-icon"><Icon name={info?.icon ?? (item.type === "action" && item.action === "delete" ? "trash" : "duplicate")}/></span>
             <span class="block-command-text"><span>{item.label}</span><Show when={info}><small>{info!.about}</small></Show></span>
             <Show when={info?.hint}><kbd>{info!.hint}</kbd></Show>
