@@ -102,6 +102,9 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
   const dockQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.62, 0.38, 0.06));
   const dockAt = new THREE.Vector3(pileAt.x - (N - 1) * 0.026, pileAt.y + (N - 1) * 0.045, pileAt.z + (N - 1) * 0.02)
     .add(new THREE.Vector3(0, 0, 1).applyQuaternion(dockQ).multiplyScalar(0.12));
+  const dockN = new THREE.Vector3(0, 0, 1).applyQuaternion(dockQ);
+  const dockVia = dockAt.clone().addScaledVector(dockN, 0.9).add(new THREE.Vector3(0, 0.3, 0)); // chega por cima, ao longo da normal
+  const parked = new THREE.Vector3(-0.2, 0.95, 1.7); // à frente das folhas (mais perto da câmera) e acima da rota delas
   const dbLabel = label(dbText); dbLabel.position.set(pileAt.x, pileAt.y - 0.78, 0.9); world.add(dbLabel);
 
   // Ligação MCP: um arco tracejado da pilha até o nó do Claude, com pontos de dados correndo nele.
@@ -123,12 +126,18 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
   const onPointer = (e: PointerEvent) => { pointer.set((e.clientX / innerWidth) * 2 - 1, (e.clientY / innerHeight) * 2 - 1); };
   addEventListener("pointermove", onPointer, { passive: true });
 
-  let narrow = false;
+  // Celular: a cena cabe no espaço livre entre o cabeçalho e o card de texto (medido de tempos em tempos).
+  let narrow = false, vw = 1, vh = 1, freeTop = 60, freeBottom = 400, lastMeasure = 0;
+  const unitsPerPx = () => (2 * camera.position.z * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) / vh;
+  const measureFree = () => {
+    const col = canvas.parentElement?.querySelector(".story-col"); const c = canvas.getBoundingClientRect();
+    freeTop = 64; freeBottom = col ? col.getBoundingClientRect().top - c.top - 12 : vh * 0.5;
+  };
   const resize = () => {
     const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || !h) return;
     renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-    narrow = w / h < 1; // telas estreitas: a cena fica centralizada e menor
-    world.scale.setScalar(narrow ? 0.62 : 1);
+    vw = w; vh = h; narrow = w / h < 1; if (narrow) measureFree();
+    if (!narrow) { world.scale.setScalar(1); world.position.set(1.85, 0, 0); }
   };
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
 
@@ -141,23 +150,37 @@ export function createStoryScene(canvas: HTMLCanvasElement, dbText: string): Sto
     const p = shown;
     const t1 = smooth(0.18, 0.44, p), t2 = smooth(0.48, 0.7, p), t3 = smooth(0.74, 0.92, p);
     look.lerp(pointer, Math.min(1, dt * 4));
-    // No celular, a câmera acompanha a pilha e o Claude (que ficam à direita) para não sumirem atrás do texto.
-    if (narrow) world.position.set(-t2 * 0.85, 1.5 - t2 * 0.2, 0); else world.position.set(1.85, 0, 0);
+    if (narrow) {
+      if (now - lastMeasure > 250) { measureFree(); lastMeasure = now; }
+      // Caixa do conteúdo (em unidades da cena): o caderno; depois a pilha com a legenda; por fim pilha + Claude.
+      const L = THREE.MathUtils.lerp, cx = L(L(0, 1.2, t2), 1.5, t3), cy = L(L(0.15, -1.1, t2), -0.12, t3);
+      const bw = L(L(3.2, 2.0, t2), 2.4, t3), bh = L(L(3.4, 2.4, t2), 4.7, t3);
+      const u = unitsPerPx(), room = Math.max(80, freeBottom - freeTop) * u;
+      const sc = Math.min(0.62, room / bh, (vw * u * 0.9) / bw);
+      const centerY = (vh / 2 - (freeTop + freeBottom) / 2) * u;
+      world.scale.setScalar(sc); world.position.set(-cx * sc, centerY - cy * sc, 0);
+    }
 
-    // Caderno: flutua e inclina para o ponteiro; quando as páginas se empilham, pousa no topo da pilha.
-    const float = Math.sin(time * 1.1) * 0.06 * (1 - t2);
-    bookP.set(0, float, -t1 * 0.6).lerp(dockAt, t2); book.position.copy(bookP);
+    // Caderno, em três tempos para nunca cruzar as folhas:
+    // (a) sai da frente: vem para perto da câmera, acima da rota das folhas; (b) as folhas se empilham por trás;
+    // (c) só então ele desce e deita no topo da pilha.
+    const kA = smooth(0, 0.3, t2), kB = smooth(0.74, 1, t2);
+    const float = Math.sin(time * 1.1) * 0.06 * (1 - kB);
+    bookP.set(0, float, -t1 * 0.6).lerp(parked, kA);
+    if (kB > 0) { const a = 1 - kB; bookP.multiplyScalar(a * a).addScaledVector(dockVia, 2 * a * kB).addScaledVector(dockAt, kB * kB); }
+    book.position.copy(bookP);
     bookE.set(-0.12 + look.y * 0.12 + t1 * 0.15, -0.35 + look.x * 0.25 + t1 * 0.12, 0.04 - t1 * 0.05);
-    bookQ.setFromEuler(bookE).slerp(dockQ, t2); book.quaternion.copy(bookQ);
-    book.scale.setScalar(THREE.MathUtils.lerp(1 - t1 * 0.22, 0.4, t2)); // menor no leque, para as páginas aparecerem
-    eyes.forEach((e) => { e.position.x = Math.sign(e.position.x) * 0.36 + look.x * 0.05; e.position.y = -0.12 - look.y * 0.04; });
-    const blink = (time % 4.2) < 0.12 ? 0.12 : 1; eyes.forEach((e) => { e.scale.y = 1.55 * blink; });
+    bookQ.setFromEuler(bookE).slerp(dockQ, kB); book.quaternion.copy(bookQ);
+    book.scale.setScalar(THREE.MathUtils.lerp(THREE.MathUtils.lerp(1 - t1 * 0.22, 0.5, kA), 0.4, kB)); // menor no leque, para as páginas aparecerem
+    eyes.forEach((e) => { e.position.x = Math.sign(e.position.x) * 0.38 + look.x * 0.05; e.position.y = -0.16 - look.y * 0.04; });
+    const blink = (time % 4.2) < 0.12 ? 0.12 : 1; eyes.forEach((e) => { e.scale.y = 1.56 * blink; });
+    const stack = smooth(0.22, 0.72, t2); // as folhas só se empilham com o caderno fora do caminho
     star.rotation.z = time * 0.6;
 
     // Páginas: dentro do caderno → leque → pilha.
     book.updateMatrixWorld(); inside.setFromMatrixPosition(book.matrixWorld).sub(world.position).divideScalar(world.scale.x); insideQ.setFromRotationMatrix(book.matrixWorld);
     pages.forEach((pg, i) => {
-      const lagged1 = smooth(0, 1, t1 * 1.25 - (i / N) * 0.25), lagged2 = smooth(0, 1, t2 * 1.3 - (1 - i / N) * 0.3);
+      const lagged1 = smooth(0, 1, t1 * 1.25 - (i / N) * 0.25), lagged2 = smooth(0, 1, stack * 1.3 - (1 - i / N) * 0.3);
       tmpV.copy(inside).lerp(pg.fan, lagged1);
       tmpV.y += Math.sin(time * 1.3 + pg.seed) * 0.05 * lagged1 * (1 - lagged2);
       tmpV.lerp(pg.pile, lagged2); pg.m.position.copy(tmpV);

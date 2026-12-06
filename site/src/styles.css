@@ -185,6 +185,10 @@ h2{display:flex;align-items:baseline;gap:16px;margin:0 0 16px;font:400 clamp(30p
   .story-slide .sub,.story-slide .lead{font-size:16px}
   .story-slide h2{font-size:clamp(24px,7vw,32px)}
   .story-col .meta{display:none}
+  /* Card mais baixo nos capítulos, para sobrar espaço para a cena: o h1 continua no DOM (só fica visualmente oculto). */
+  .story-col.running .story-head{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  .story-col.running .story-n{display:none}
+  .story-col .btn{height:42px;padding:0 16px;font-size:15px}
   .story-rail{display:none}
   .scrolldemo-stick{grid-template-columns:1fr;gap:18px;align-content:center;padding:72px 20px 16px}
   .scrolldemo:not(.still) .scrolldemo-copy h2{margin-bottom:12px;font-size:clamp(24px,6.6vw,34px)}
