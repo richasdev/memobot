@@ -131,6 +131,8 @@ export function BlockEditor(props: Props) {
       const copy = { ...list[at], id: id() }; list.splice(at + 1, 0, copy); emit(list); focusAt(copy.id, copy.text.length); return;
     }
     const current = blocks().find((b) => b.id === blockId);
+    // Divisor e imagem não têm onde guardar texto: com texto no bloco, o novo bloco entra logo abaixo e nada se perde.
+    if (turn && current && (item.kind === "divider" || item.kind === "image") && (current.text.trim() || current.title?.trim())) { add(item.kind, blockId); return; }
     const keepText = turn && current && textKinds.has(item.kind) && (textKinds.has(current.kind) || current.kind === "callout" || current.kind === "toggle");
     change(blockId, { kind: item.kind, text: keepText ? current!.text : turn ? current?.text ?? "" : "", ...(item.kind === "code" ? { language: current?.language ?? "" } : {}), ...(item.kind === "toggle" ? { title: current?.title || "Detalhes" } : {}) });
     focusAt(blockId, keepText ? current!.text.length : 0);
@@ -187,6 +189,22 @@ export function BlockEditor(props: Props) {
     const next = [...blocks()]; const index = next.findIndex((block) => block.id === blockId);
     next.splice(index + 1, 0, ...added); emit(next);
   };
+  /* Teclado do menu aberto. Tab só fecha (nunca escolhe: não pode acionar Excluir sem querer). */
+  const menuKeys = (event: KeyboardEvent) => {
+    const open = command(); if (!open) return;
+    if (event.key === "Escape") { event.preventDefault(); setCommand(null); }
+    else if (event.key === "Tab") setCommand(null);
+    else if (event.key === "Backspace" && !open.query && open.mode !== "turn") { event.preventDefault(); setCommand(null); }
+    else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const count = commandItems().length; if (count) { const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + count) % count } : old); } }
+    else if (event.key === "Backspace") { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query.slice(0, -1), index: 0 } : old); }
+    else if (event.key === "Enter") { event.preventDefault(); const selected = commandItems()[open.index]; if (selected) choose(open.id, selected); else setCommand(null); }
+    else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query + event.key, index: 0 } : old); }
+  };
+  /* Blocos sem o atalho no próprio campo (callout, toggle, divisor, imagem): o teclado do menu vem por aqui. */
+  const menuKeysElsewhere = (event: KeyboardEvent) => { if (command() && !(document.activeElement as Element | null)?.closest?.("[data-menu-keys]")) menuKeys(event); };
+  document.addEventListener("keydown", menuKeysElsewhere, true); onCleanup(() => document.removeEventListener("keydown", menuKeysElsewhere, true));
+  // A opção escolhida pelas setas fica sempre visível na lista.
+  createEffect(on(() => command()?.index, () => requestAnimationFrame(() => document.querySelector(".block-command [aria-selected=true]")?.scrollIntoView({ block: "nearest" }))));
   const shortcut = (event: KeyboardEvent, block: Block) => {
     if (event.ctrlKey && event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
       const currentIndex = blocks().findIndex((item) => item.id === block.id);
@@ -195,15 +213,7 @@ export function BlockEditor(props: Props) {
       return;
     }
     if (event.isComposing || event.key === "Process") return;
-    if (command()?.id === block.id) {
-      if (event.key === "Escape") { event.preventDefault(); setCommand(null); }
-      else if (event.key === "Backspace" && !command()!.query && command()!.mode !== "turn") { event.preventDefault(); setCommand(null); }
-      else if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); const count = commandItems().length; if (count) { const delta = event.key === "ArrowDown" ? 1 : -1; setCommand((old) => old ? { ...old, index: (old.index + delta + count) % count } : old); } }
-      else if (event.key === "Backspace") { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query.slice(0, -1), index: 0 } : old); }
-      else if (event.key === "Enter" || event.key === "Tab") { const selected = commandItems()[command()!.index]; event.preventDefault(); if (selected) choose(block.id, selected); else setCommand(null); }
-      else if (event.key.length === 1 && !event.metaKey && !event.ctrlKey && !event.altKey) { event.preventDefault(); setCommand((old) => old ? { ...old, query: old.query + event.key, index: 0 } : old); }
-      return;
-    }
+    if (command()?.id === block.id) { menuKeys(event); return; }
     const target = event.currentTarget as HTMLTextAreaElement;
     if (textKinds.has(block.kind) && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
       const caret = target.selectionStart, plain = target.selectionStart === target.selectionEnd;
@@ -264,12 +274,12 @@ export function BlockEditor(props: Props) {
             <Show when={block.kind === "code"} fallback={
               <div class="block-text-wrap" classList={{ [`is-${block.kind}`]: true }}>
                 <Show when={block.kind === "task"}><input type="checkbox" aria-label="Concluir tarefa" checked={block.checked} onChange={(event) => change(block.id, { checked: event.currentTarget.checked })}/></Show>
-                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; fitText(input); change(block.id, { text: input.value }); }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
+                <textarea rows={1} value={block.text} ref={fitHeight} placeholder={placeholderOf(block.kind)} aria-label={`${kinds.find(([kind]) => kind === block.kind)?.[1] ?? "Texto"}`} onInput={(event) => { const input = event.currentTarget; fitText(input); change(block.id, { text: input.value }); }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/>
               </div>
             }>
               <div class="block-code">
                 <div class="block-code-header"><span>CODE</span><input value={block.language ?? ""} aria-label="Linguagem do código" placeholder="linguagem" onInput={(event) => change(block.id, { language: event.currentTarget.value })}/></div>
-                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea rows={2} value={block.text} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
+                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea rows={2} value={block.text} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
               </div>
             </Show>
           }>
