@@ -1,16 +1,26 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { animate, createTimeline, stagger, utils } from "animejs";
 import { type Lang, dicts, money } from "./i18n";
 import { Mascot } from "./Mascot";
 
 /** Janela do app desenhada em HTML: digita um título, abre o menu "/", insere a tabela e soma o total.
  *  Tudo com anime.js; com "reduzir movimento" mostra só o estado final. */
-export function HeroDemo({ lang }: { lang: Lang }) {
+export function HeroDemo({ lang, reducedMotion = false }: { lang: Lang; reducedMotion?: boolean }) {
   const d = dicts[lang].demo;
   const root = useRef<HTMLDivElement>(null);
+  const prefersReducedMotion = useRef(reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches);
   const total = d.rows.reduce((s, [, q, p]) => s + q * p, 0);
+  const [motionPreferenceVersion, setMotionPreferenceVersion] = useState(0);
 
   useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setMotionPreferenceVersion((version) => version + 1);
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
+  useEffect(() => {
+    prefersReducedMotion.current = reducedMotion || matchMedia("(prefers-reduced-motion: reduce)").matches;
     const el = root.current; if (!el) return;
     const $ = <T extends Element>(s: string) => el.querySelector(s) as T;
     const title = $<HTMLElement>(".demo-title-text");
@@ -22,8 +32,8 @@ export function HeroDemo({ lang }: { lang: Lang }) {
     const caret = $<HTMLElement>(".demo-caret");
     const setSel = (i: number) => items.forEach((li, k) => li.classList.toggle("on", k === i));
 
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      title.textContent = d.title; utils.set(menu, { opacity: 0 }); utils.set(slash, { opacity: 0 }); totalEl.textContent = money(lang, total); return;
+    if (prefersReducedMotion.current) {
+      title.textContent = d.title; utils.set(menu, { opacity: 0 }); utils.set(slash, { opacity: 0 }); utils.set(rows, { opacity: 1, translateY: 0 }); totalEl.textContent = money(lang, total); return;
     }
     const typed = { n: 0 }; const sum = { v: 0 };
     const reset = () => {
@@ -43,7 +53,7 @@ export function HeroDemo({ lang }: { lang: Lang }) {
       .add(rows, { opacity: [0, 1], translateY: [6, 0], duration: 360, delay: stagger(90), ease: "outQuart" }, "+=60")
       .add(sum, { v: total, duration: 900, ease: "outExpo", onUpdate: () => { totalEl.textContent = money(lang, sum.v); } }, "-=200");
     return () => { tl.revert(); blink.revert(); };
-  }, [lang, d, total]);
+  }, [lang, d, total, reducedMotion, motionPreferenceVersion]);
 
   return (
     <div className="demo" ref={root} aria-hidden="true" data-ui>
