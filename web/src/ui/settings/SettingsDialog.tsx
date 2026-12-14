@@ -9,6 +9,7 @@ import iconNota from "./app-icons/nota.png";
 import iconOriginal from "./app-icons/original.png";
 import iconTracoClaro from "./app-icons/traco-claro.png";
 import iconTracoEscuro from "./app-icons/traco-escuro.png";
+import { Icon } from "../icons";
 
 const appIcons: [AppIconPref, string, string][] = [["pautado", "Pautado", iconPautado], ["caderno", "Caderno", iconCaderno], ["grafite", "Grafite", iconGrafite], ["nota", "Nota", iconNota], ["original", "Original", iconOriginal], ["traco-claro", "Traço claro", iconTracoClaro], ["traco-escuro", "Traço escuro", iconTracoEscuro]];
 
@@ -113,7 +114,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
         <For each={sections}>{([id, label]) => <button classList={{ on: section() === id }} aria-current={section() === id ? "page" : undefined} onClick={() => setSection(id)}>{label}</button>}</For>
       </nav>
       <section class="set-body">
-        <header class="set-head"><h2>{sections.find(([id]) => id === section())![1]}</h2><button class="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={props.onClose}>×</button></header>
+        <header class="set-head"><h2>{sections.find(([id]) => id === section())![1]}</h2><button class="icon-button" aria-label="Fechar" title="Fechar (Esc)" onClick={props.onClose}><Icon name="close" size={16}/></button></header>
 
         <Show when={section() === "aparencia"}>
           <Show when={canSetAppIcon}>
