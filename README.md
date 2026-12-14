@@ -158,7 +158,23 @@ cargo test --workspace
 npm run build
 ```
 
-The project is a Cargo workspace (`crates/core`, `crates/mcp`, `src-tauri`) plus the SolidJS front end in `web/`. Contributions are welcome: open an issue or a pull request in English.
+The project is a Cargo workspace (`crates/core`, `crates/mcp`, `src-tauri`) plus the SolidJS front end in `web/`. The [user manual](MANUAL.md) covers desktop features. The [website guide](site/README.md) explains how to run the multilingual site.
+
+## Contributing
+
+Thanks for helping make Memobot better. For a small fix, you can start with a focused pull request. For a larger change, search the [open issues](https://github.com/richasdev/memobot/issues?q=is%3Aissue+is%3Aopen) first and discuss the scope before investing in implementation.
+
+1. **Create a branch** from `main` with a short, descriptive name, such as `fix/editor-focus` or `feat/site-motion`.
+2. **Keep the change focused.** The desktop UI is in `web/` and `src-tauri/`; shared Rust logic and persistence are in `crates/`; the React marketing site is in `site/`.
+3. **Check your work.** Run the relevant commands in [Development](#development), and include the results in your pull request. For visual changes, include desktop and narrow-screen screenshots where useful.
+4. **Update documentation and translations** when behavior or user-facing text changes. Site translations live in `site/src/i18n.ts`.
+5. **Open a pull request to `main`.** Explain the problem, the change, how you validated it, and any remaining limitations. Link a related issue and include screenshots for visual changes.
+6. **Respond to review.** Resolve agreed findings on the same branch and request another review after pushing the fix.
+7. **Merge after approval** and after required checks and blocking review comments are resolved. Do not push directly to `main`.
+
+Please keep personal notes, local databases, credentials, and API keys out of commits and pull request attachments.
+
+Write pull requests and reviews in English.
 
 ## License
 
