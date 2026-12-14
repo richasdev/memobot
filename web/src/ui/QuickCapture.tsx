@@ -27,7 +27,9 @@ export function QuickCapture() {
     if (!content().trim() || saving()) return;
     setSaving(true); setError("");
     try {
-      await invoke("quick_capture", { content: content() });
+      const submitted = content();
+      await invoke("quick_capture", { content: submitted });
+      if (content() !== submitted) return;
       localStorage.removeItem(draftKey); setContent(""); close();
     } catch (reason) {
       setError(typeof reason === "string" ? reason : reason instanceof Error ? reason.message : "Não foi possível salvar. O texto continua aqui.");

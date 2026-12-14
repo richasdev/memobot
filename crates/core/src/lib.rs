@@ -1014,7 +1014,7 @@ impl Store {
             .conn
             .query_row(
                 "SELECT c.src,c.y FROM page_covers c JOIN pages p ON p.id=c.page_id
-                 WHERE c.page_id=?1 AND c.src IS NOT NULL AND p.deleted_at IS NULL",
+                 WHERE p.id=?1 AND p.deleted_at IS NULL AND c.src IS NOT NULL",
                 [id],
                 |row| {
                     Ok(PageCover {
@@ -1203,7 +1203,6 @@ mod tests {
             db.set_page_cover(&page.id, Some(&edited)),
             Err(CoreError::NotFound)
         ));
-        // The cover is only hidden while the page is in the trash.
         db.restore_page(&parent.id).unwrap();
         assert_eq!(db.page_cover(&page.id, None).unwrap(), Some(edited));
     }

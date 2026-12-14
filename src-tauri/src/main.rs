@@ -439,6 +439,27 @@ fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<
         .map_err(|e| e.to_string())
 }
 
+fn suggested_filename(encoded: &str) -> String {
+    let decoded = percent_encoding::percent_decode_str(encoded).decode_utf8_lossy();
+    let name = decoded.trim();
+    if name.is_empty()
+        || name.starts_with('.')
+        || name.contains(['/', '\\', ':'])
+        || name.chars().any(char::is_control)
+    {
+        return "arquivo".into();
+    }
+    name.to_owned()
+}
+
+#[test]
+fn file_suggestions_are_plain_names() {
+    assert_eq!(suggested_filename("Reuni%C3%A3o%201.md"), "Reunião 1.md");
+    for name in ["", "..%2Fnote", "%5Cfile", "a%00b", ".hidden", "a:b"] {
+        assert_eq!(suggested_filename(name), "arquivo");
+    }
+}
+
 /// Pergunta onde salvar e grava o arquivo. A WebView do macOS ignora `<a download>`, então exportações e
 /// anexos passam por aqui. Os bytes vêm no corpo da chamada e o nome sugerido no cabeçalho `x-file-name`.
 /// Quem escolhe o caminho é sempre a pessoa, na janela do sistema. Devolve `false` se ela cancelar.
@@ -454,11 +475,7 @@ async fn save_file(
         .headers()
         .get("x-file-name")
         .and_then(|value| value.to_str().ok())
-        .map(|value| {
-            percent_encoding::percent_decode_str(value)
-                .decode_utf8_lossy()
-                .into_owned()
-        })
+        .map(suggested_filename)
         .unwrap_or_else(|| "memobot.md".into());
     let Some(target) = window
         .dialog()
