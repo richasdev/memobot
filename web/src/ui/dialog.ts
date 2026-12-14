@@ -18,7 +18,10 @@ export function dialog(el: HTMLElement, close: () => void) {
     (el.querySelector<HTMLElement>("[data-autofocus]") ?? items()[0] ?? el).focus();
   };
   queueMicrotask(enter);
+  // Com uma confirmação aberta por cima de outra janela, só a de cima (a última no DOM) responde ao teclado.
+  const onTop = () => [...document.querySelectorAll("[aria-modal=\"true\"]")].pop() === el;
   const key = (event: KeyboardEvent) => {
+    if (!onTop()) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); close(); return; }
     if (event.key !== "Tab") return;
     const list = items(); if (!list.length) return;

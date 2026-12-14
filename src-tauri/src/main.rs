@@ -10,6 +10,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 struct AppState(Mutex<Store>);
@@ -438,6 +439,96 @@ fn search_pages(query: String, state: tauri::State<'_, AppState>) -> Result<Vec<
         .map_err(|e| e.to_string())
 }
 
+/// Pergunta onde salvar e grava o arquivo. A WebView do macOS ignora `<a download>`, então exportações e
+/// anexos passam por aqui. Os bytes vêm no corpo da chamada e o nome sugerido no cabeçalho `x-file-name`.
+/// Quem escolhe o caminho é sempre a pessoa, na janela do sistema. Devolve `false` se ela cancelar.
+#[tauri::command]
+async fn save_file(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("Conteúdo do arquivo inválido.".into());
+    };
+    let name = request
+        .headers()
+        .get("x-file-name")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| {
+            percent_encoding::percent_decode_str(value)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
+        .unwrap_or_else(|| "memobot.md".into());
+    let Some(target) = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_file_name(name)
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let path = target.into_path().map_err(|error| error.to_string())?;
+    std::fs::write(path, bytes)
+        .map_err(|error| format!("Não foi possível salvar o arquivo: {error}"))?;
+    Ok(true)
+}
+
+/// Menu do macOS em português. "Encerrar" fecha a janela principal em vez de matar o processo:
+/// assim o texto digitado há menos de um segundo é salvo antes de o app sair.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
+    Menu::with_items(
+        app,
+        &[
+            &Submenu::with_items(
+                app,
+                "Memobot",
+                true,
+                &[
+                    &Item::about(app, Some("Sobre o Memobot"), None)?,
+                    &Item::separator(app)?,
+                    &Item::services(app, Some("Serviços"))?,
+                    &Item::separator(app)?,
+                    &Item::hide(app, Some("Ocultar Memobot"))?,
+                    &Item::hide_others(app, Some("Ocultar Outros"))?,
+                    &Item::show_all(app, Some("Mostrar Tudo"))?,
+                    &Item::separator(app)?,
+                    &MenuItem::with_id(app, "quit", "Encerrar Memobot", true, Some("Cmd+Q"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Editar",
+                true,
+                &[
+                    &Item::undo(app, Some("Desfazer"))?,
+                    &Item::redo(app, Some("Refazer"))?,
+                    &Item::separator(app)?,
+                    &Item::cut(app, Some("Recortar"))?,
+                    &Item::copy(app, Some("Copiar"))?,
+                    &Item::paste(app, Some("Colar"))?,
+                    &Item::select_all(app, Some("Selecionar Tudo"))?,
+                ],
+            )?,
+            &Submenu::with_items(
+                app,
+                "Janela",
+                true,
+                &[
+                    &Item::minimize(app, Some("Minimizar"))?,
+                    &Item::maximize(app, Some("Zoom"))?,
+                    &Item::fullscreen(app, Some("Tela Cheia"))?,
+                    &Item::separator(app)?,
+                    &Item::close_window(app, Some("Fechar Janela"))?,
+                ],
+            )?,
+        ],
+    )
+}
+
 /// Ícone do app no Dock. "pautado" é o ícone do pacote; os outros ficam embutidos no binário.
 /// Vale para o Dock enquanto o app está aberto; o Finder sempre mostra o ícone padrão.
 #[tauri::command]
@@ -479,7 +570,19 @@ fn set_app_icon(app: tauri::AppHandle, name: String) -> Result<(), String> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(app_menu).on_menu_event(|app, event| {
+        if event.id() == "quit" {
+            match app.get_webview_window("main") {
+                Some(window) => {
+                    let _ = window.close();
+                }
+                None => app.exit(0),
+            }
+        }
+    });
+    builder
         .plugin(
             tauri_plugin_global_shortcut::Builder::new()
                 .with_handler(|app, _shortcut, event| {
@@ -490,6 +593,13 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        // A janela de captura fica escondida, não fechada: sem isto o app seguiria aberto sem janela nenhuma.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .setup(|app| {
             app.manage(ai::ChatClient::default());
             app.manage(CaptureShortcut(Mutex::new(None)));
@@ -518,6 +628,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             set_app_icon,
+            save_file,
             quick_capture,
             set_capture_shortcut,
             begin_backup,

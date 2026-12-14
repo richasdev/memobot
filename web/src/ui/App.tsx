@@ -17,6 +17,7 @@ import { Icon } from "./icons";
 import { dialog } from "./dialog";
 import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage, type ImportedMarkdown } from "./markdownTransfer";
 import { restoreAllAssets } from "./editor/assets";
+import { interceptDownloads } from "./saveFile";
 import { QuickCapture } from "./QuickCapture";
 import { enter } from "./motion";
 import { loadTemplates, mergeTemplates, saveTemplates, type PageTemplate } from "./templates";
@@ -242,6 +243,13 @@ export default function App() {
     setContent(before + md + v.slice(editorRef.selectionEnd)); scheduleSave();
     setTimeout(() => { editorRef.focus(); editorRef.setSelectionRange(at + md.length, at + md.length); }, 0);
   };
+  onCleanup(interceptDownloads(notify));
+  /* Confirmação dentro do app. window.confirm não serve: no app desktop ele devolve uma Promise (sempre
+     verdadeira) e a ação seguia sem perguntar. */
+  type Question = { title: string; text: string; action: string; resolve: (yes: boolean) => void };
+  const [question, setQuestion] = createSignal<Question | null>(null);
+  const confirmAction = (title: string, text: string, action: string) => new Promise<boolean>((resolve) => { question()?.resolve(false); setQuestion({ title, text, action, resolve }); });
+  const answer = (yes: boolean) => { const current = question(); setQuestion(null); current?.resolve(yes); };
   let timer: ReturnType<typeof setTimeout> | undefined;
   let pendingSave: Promise<void> | undefined;
   let notesDataVersion: number | undefined;
@@ -347,11 +355,11 @@ export default function App() {
     const last = Number(localStorage.getItem("memobot.backupLast") || 0);
     if (Date.now() - last >= pref.backupIntervalHours * 60 * 60 * 1000) void backupNow().catch(() => undefined);
   };
-  const restoreBackup = async (file: File) => {
+  const restoreBackup = async (file: File): Promise<boolean> => {
     if (!(await flush())) throw new Error("Salve a página aberta antes de restaurar.");
     const source = await file.text();
     if (!source.startsWith("<!-- memobot-backup:1 -->")) throw new Error("Escolha o arquivo memobot-export.md de um backup completo.");
-    if (!window.confirm("Restaurar este backup? Páginas com o mesmo ID terão título e conteúdo substituídos; as demais serão recriadas.")) return;
+    if (!(await confirmAction("Restaurar este backup?", "As páginas que também estão no backup voltam ao texto e ao título guardados nele. As que faltam são recriadas.", "Restaurar backup"))) return false;
     const assetManifest = source.match(/<!-- memobot-assets:([^>]+) -->/)?.[1];
     if (!assetManifest) throw new Error("Backup sem manifesto de anexos.");
     await restoreAllAssets(decodeURIComponent(assetManifest));
@@ -377,8 +385,12 @@ export default function App() {
       count += 1;
     }
     if (parsed.templates.length) { const merged = mergeTemplates(templates(), parsed.templates); setTemplates(merged); saveTemplates(merged); }
-    await refresh();
+    const restored = await refresh();
+    // A página aberta também pode ter sido substituída: sem isto, a próxima tecla gravaria o texto antigo por cima.
+    const open = restored.find((page) => page.id === active()?.id);
+    if (open) { setActive(open); setTitle(open.title); setContent(open.content); }
     notify(`Backup restaurado: ${count} página(s).`);
+    return true;
   };
   const choose = async (page: Page) => { if (!(await flush())) return; setWiki(null); if (!page.content.trim()) setMode("edit"); setActive(page); setTitle(page.title); setContent(page.content); localStorage.setItem("memobot.lastPage", page.id); };
   /* Persistência silenciosa após a pausa de digitação; nenhuma indicação muda a cada tecla. */
@@ -413,7 +425,7 @@ export default function App() {
   };
   const restoreHistory = async () => {
     const page = active(); const version = selectedHistory();
-    if (!page || !version || !window.confirm(`Restaurar a versão de ${formatVersionDate(version.saved_at)}? A versão atual será guardada no histórico.`)) return;
+    if (!page || !version || !(await confirmAction("Restaurar esta versão?", `A página volta a ser como era em ${formatVersionDate(version.saved_at)}. O texto atual fica guardado no histórico.`, "Restaurar versão"))) return;
     if (!(await flush())) return;
     try {
       const restored = await call<Page>("restore_page_version", { id: page.id, versionId: version.id });
@@ -453,9 +465,8 @@ export default function App() {
     try {
       const all = await call<Page[]>("list_pages");
       const pagesWithCovers = await Promise.all(all.map(async (page) => ({ ...page, cover: await getCover(page.id) })));
-      downloadMarkdown(await exportMarkdown(pagesWithCovers, templates()), "memobot-export.md");
-      notify("Exportação Markdown pronta.");
-    } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível exportar."); }
+      if (await downloadMarkdown(await exportMarkdown(pagesWithCovers, templates()), "memobot-export.md")) notify("Páginas exportadas em Markdown.");
+    } catch (error) { notify(typeof error === "string" ? error : error instanceof Error ? error.message : "Não foi possível exportar."); }
   };
   const exportCurrentPage = async () => {
     const current = active(); if (!current || !(await flush())) return;
@@ -466,9 +477,8 @@ export default function App() {
       const branch = all.filter((page) => included.has(page.id));
       const pagesWithCovers = await Promise.all(branch.map(async (page) => ({ ...page, cover: await getCover(page.id) })));
       const filename = (current.title || "pagina").replace(/[\\/:*?"<>|]/g, "-").trim() || "pagina";
-      downloadMarkdown(await exportMarkdown(pagesWithCovers), `${filename}.md`);
-      notify("Página exportada com subpáginas.");
-    } catch (error) { notify(error instanceof Error ? error.message : "Não foi possível exportar."); }
+      if (await downloadMarkdown(await exportMarkdown(pagesWithCovers), `${filename}.md`)) notify("Página exportada com subpáginas.");
+    } catch (error) { notify(typeof error === "string" ? error : error instanceof Error ? error.message : "Não foi possível exportar."); }
   };
   const chooseMarkdown = async (files: FileList | null) => {
     if (!files?.length) return;
@@ -643,16 +653,24 @@ export default function App() {
     window.addEventListener("keydown", keyboard);
     const fullscreenChange = () => setFullscreen(!!document.fullscreenElement);
     document.addEventListener("fullscreenchange", fullscreenChange);
-    if (isDesktop) void getCurrentWindow().isFullscreen().then(setFullscreen);
+    let removeResizeListener: (() => void) | undefined;
+    if (isDesktop) {
+      void getCurrentWindow().isFullscreen().then(setFullscreen);
+      // O botão verde e o menu Janela também alternam a tela cheia.
+      void getCurrentWindow().onResized(() => { void getCurrentWindow().isFullscreen().then(setFullscreen); }).then((unlisten) => { removeResizeListener = unlisten; });
+    }
+    // Ao sair da janela (trocar de app, Dock → Encerrar), salva já, sem esperar a pausa de digitação.
+    const saveNow = () => { if (timer) void flush(); };
+    window.addEventListener("blur", saveNow);
     let removeCloseListener: (() => void) | undefined;
-    if (isDesktop) void getCurrentWindow().onCloseRequested(async (event) => { if (status() !== "Salvo") { event.preventDefault(); if (await flush()) await getCurrentWindow().close(); } }).then((unlisten) => { removeCloseListener = unlisten; });
+    if (isDesktop) void getCurrentWindow().onCloseRequested(async (event) => { if (status() === "Salvo") return; event.preventDefault(); if ((await flush()) || (await confirmAction("Sair sem salvar?", "Não foi possível gravar as últimas mudanças desta página. Se sair agora, elas se perdem.", "Sair sem salvar"))) await getCurrentWindow().destroy(); }).then((unlisten) => { removeCloseListener = unlisten; });
     const external = isDesktop ? setInterval(() => void checkExternalNotes(), 10000) : undefined;
-    onCleanup(() => { window.removeEventListener("keydown", keyboard); document.removeEventListener("fullscreenchange", fullscreenChange); clearInterval(external); if (timer) clearTimeout(timer); removeCloseListener?.(); });
+    onCleanup(() => { window.removeEventListener("keydown", keyboard); document.removeEventListener("fullscreenchange", fullscreenChange); window.removeEventListener("blur", saveNow); removeResizeListener?.(); clearInterval(external); if (timer) clearTimeout(timer); removeCloseListener?.(); });
   });
 
   return <main class={`shell ${isDesktop ? "desktop" : ""} ${fullscreen() ? "fullscreen" : ""} ${!sidebar() ? "sidebar-hidden" : ""}`}>
-    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}><Icon name="collapse" size={16}/></button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon"><Icon name="plus" size={16}/></span>Nova página</button><button ref={templateButton} class="side-item" aria-haspopup="listbox" aria-expanded={templateMenu()} onClick={() => setTemplateMenu((value) => !value)} title="Criar página a partir de um modelo (⌘⇧N)"><span class="side-icon"><Icon name="template" size={16}/></span>Modelos <kbd>⌘⇧N</kbd></button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}><Icon name="plus" size={14}/></button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><OptionsBall dark={theme() === "dark"} hasPage={!!active()} toggleTheme={toggleTheme} openTrash={() => void openTrash()} importMarkdown={() => importInput.click()} exportPage={() => void exportCurrentPage()} exportSpace={() => void exportSpace()} openSettings={() => setPrefs(true)}/></div><input ref={importInput} type="file" accept=".md,text/markdown,text/plain" multiple hidden onChange={(event) => void chooseMarkdown(event.currentTarget.files)}/></aside></Show><Show when={templateMenu()}><div class="template-menu" role="listbox" aria-label="Modelos de página" style={templateMenuPlace()}><strong>Nova página de modelo</strong><For each={templates()}>{(template) => <button role="option" onClick={() => void createFromTemplate(template)}><Icon name={template.id === "daily" ? "calendar" : template.id === "meeting" ? "people" : template.id === "study" ? "book" : "page"} size={16}/>{template.title}</button>}</For></div></Show>
-    <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}><Icon name="sidebar" size={16}/></button></Show><div class="crumb">{active() ? <span class="crumb-title">{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active() && mode() === "edit"}><button class="mode-toggle" title="Alternar modo de edição" aria-label={editorStyle() === "blocks" ? "Alternar para Markdown" : "Alternar para blocos"} onClick={toggleEditorStyle}>{editorStyle() === "blocks" ? "Markdown" : "Blocos"}</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Histórico de versões" aria-label="Histórico de versões" onClick={() => void openHistory()}><Icon name="history" size={16}/></button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
+    <Show when={sidebar()}><aside class="sidebar"><div class="brand" data-tauri-drag-region="deep"><span class="brand-mark"><Mascot size={20}/></span><span class="brand-name">Memobot</span><button class="icon-button" title="Recolher (⌘\\)" aria-label="Recolher barra lateral" onClick={() => setSidebar(false)}><Icon name="collapse" size={16}/></button></div><label class="search"><span class="search-icon"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.75"/><path d="m10.5 10.5 3.5 3.5" stroke-linecap="round"/></svg></span><input value={query()} onInput={(e) => setQuery(e.currentTarget.value)} placeholder="Buscar" aria-label="Buscar páginas"/><kbd>⌘K</kbd></label><button class="side-item" onClick={() => void create()}><span class="side-icon"><Icon name="plus" size={16}/></span>Nova página</button><button ref={templateButton} class="side-item" aria-haspopup="listbox" aria-expanded={templateMenu()} onClick={() => setTemplateMenu((value) => !value)} title="Criar página a partir de um modelo (⌘⇧N)"><span class="side-icon"><Icon name="template" size={16}/></span>Modelos <kbd>⌘⇧N</kbd></button><div class="nav-caption"><span>Páginas</span><button class="tiny" title="Nova página (⌘N)" aria-label="Nova página" onClick={() => void create()}><Icon name="plus" size={14}/></button></div><nav><FileTree pages={tree()} all={pages()} activeId={active()?.id} filtering={!!query().trim()} choose={choose} remove={setDeleteId} add={create} move={(id, parentId) => void move(id, parentId)} setFavorite={(id, favorite) => void setFavorite(id, favorite)}/></nav><div class="sidebar-footer"><OptionsBall dark={theme() === "dark"} hasPage={!!active()} toggleTheme={toggleTheme} openTrash={() => void openTrash()} importMarkdown={() => importInput.click()} exportPage={() => void exportCurrentPage()} exportSpace={() => void exportSpace()} openSettings={() => setPrefs(true)}/></div><input ref={importInput} type="file" accept=".md,text/markdown,text/plain" multiple hidden onChange={(event) => void chooseMarkdown(event.currentTarget.files)}/></aside></Show><Show when={templateMenu()}><div class="template-menu" role="listbox" aria-label="Modelos de página" style={templateMenuPlace()}><strong>Nova página de modelo</strong><For each={templates()}>{(template) => <button role="option" onClick={() => void createFromTemplate(template)}><Icon name={template.id === "daily" ? "calendar" : template.id === "meeting" ? "people" : template.id === "study" ? "book" : "page"} size={16}/>{template.title}</button>}</For></div></Show>
+    <section class="workspace"><header class="topbar" data-tauri-drag-region><Show when={!sidebar()}><button class="icon-button" title="Expandir (⌘\\)" aria-label="Expandir barra lateral" onClick={() => setSidebar(true)}><Icon name="sidebar" size={16}/></button></Show><div class="crumb" data-tauri-drag-region>{active() ? <span class="crumb-title" data-tauri-drag-region>{title() || "Sem título"}</span> : null}</div><div class="top-actions"><button class="icon-button fullscreen-toggle" title={fullscreen() ? "Sair da tela cheia (⌃⌘F)" : "Tela cheia (⌃⌘F)"} aria-label={fullscreen() ? "Sair da tela cheia" : "Entrar em tela cheia"} aria-pressed={fullscreen()} onClick={() => void toggleFullscreen()}><FullscreenIcon/></button><Show when={status() === "Não foi possível salvar"}><button class="save-error" role="alert" onClick={retrySave}>⚠ Não salvo · Tentar de novo</button></Show><Show when={active() && mode() === "edit"}><button class="mode-toggle" title="Alternar modo de edição" aria-label={editorStyle() === "blocks" ? "Alternar para Markdown" : "Alternar para blocos"} onClick={toggleEditorStyle}>{editorStyle() === "blocks" ? "Markdown" : "Blocos"}</button></Show><Show when={active()}><button class="mode-toggle" title={mode() === "edit" ? "Ver formatado (⌘E)" : "Editar (⌘E)"} aria-pressed={mode() === "read"} onClick={toggleMode}>{mode() === "edit" ? "Ler" : "Editar"}</button></Show><Show when={active()}><button class="icon-button" title="Histórico de versões" aria-label="Histórico de versões" onClick={() => void openHistory()}><Icon name="history" size={16}/></button></Show><Show when={active()}><button class="icon-button" title="Excluir página" aria-label="Excluir página" onClick={() => setDeleteId(active()!.id)}><TrashIcon/></button></Show></div></header>
       <Show when={active()} fallback={<div class="empty"><div class="empty-inner"><Mascot size={88} lines class="empty-mascot"/><button class="ghost strong" onClick={() => void create()}><Icon name="plus" size={15}/>Nova página <kbd>⌘N</kbd></button></div></div>}>
         <PageCover pageId={active()!.id}/><article class="editor" onInput={(event) => syncWiki(event as InputEvent)} onKeyDown={wikiKeyDown}><textarea class="title-input" rows={1} ref={fitTitle} value={title()} onInput={(e) => { const v = e.currentTarget.value.replace(/\n/g, " "); if (v !== e.currentTarget.value) e.currentTarget.value = v; setTitle(v); scheduleSave(); fitTitle(e.currentTarget); }} onKeyDown={titleKeyDown} placeholder="Sem título" aria-label="Título da página"/><Show when={mode() === "edit" && editorStyle() === "markdown" && slash()}>{(st) => { void caretTick(); return <div class="slash-menu" role="listbox" aria-label="Blocos" style={{ top: `${st().top + 6}px` }}><Show when={slashQuery()}><strong>Blocos · {slashQuery()}</strong></Show><For each={slashItems()} fallback={<p class="slash-empty">Nenhum bloco</p>}>{([label, value], i) => { const meta = blockMeta(label, value); const prev = () => (i() > 0 ? blockMeta(...slashItems()[i() - 1]).group : ""); return <><Show when={!slashQuery() && prev() !== meta.group}><div class="slash-group">{meta.group}</div></Show><button role="option" aria-selected={i() === Math.min(st().index, slashItems().length - 1)} classList={{ selected: i() === Math.min(st().index, slashItems().length - 1) }} onMouseMove={() => { if (st().index !== i()) setSlash({ ...st(), index: i() }); }} onMouseDown={(e) => e.preventDefault()} onClick={() => applySlash(value)}><span class="slash-icon" aria-hidden="true">{meta.icon}</span><span class="slash-label">{label}</span><Show when={meta.hint}><kbd>{meta.hint}</kbd></Show></button></>; }}</For></div>; }}</Show><Show when={mode() === "edit"} fallback={<Reader content={content()} pages={pages()} onNavigate={(id) => { const page = pages().find((item) => item.id === id); if (page) void choose(page); }} onChange={(next) => { setContent(next); scheduleSave(); }} onEdit={toggleMode}/>}>{editorStyle() === "blocks" ? <BlockEditor value={content()} onChange={(next) => { setContent(next); scheduleSave(); }} onContextMenu={showEditorMenu} onError={notify}/> : <textarea ref={editorRef} class="content-input" onContextMenu={(e) => showEditorMenu(e, e.currentTarget)} onPaste={(e) => { const files = [...(e.clipboardData?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} onDragOver={(e) => { if (e.dataTransfer?.types.includes("Files")) e.preventDefault(); }} onDrop={(e) => { const files = [...(e.dataTransfer?.files ?? [])]; if (files.length) { e.preventDefault(); void insertFiles(files); } }} value={content()} onInput={(e) => { setContent(e.currentTarget.value); scheduleSave(); syncSlash(); }} onKeyDown={addMarkdown} onClick={() => setSlash(null)} onBlur={() => setSlash(null)} placeholder="Digite / para blocos" aria-label="Conteúdo da página" spellcheck={settings().spellcheck}/>}</Show><Show when={wiki()}>{(state) => <div class="wiki-menu" role="listbox" aria-label="Vincular página" style={{ top: `${state().top}px`, left: `${state().left}px` }}><strong>Vincular página</strong><For each={wikiItems()} fallback={<p class="wiki-empty">Nenhuma página encontrada</p>}>{(page, index) => <button role="option" aria-selected={state().index === index()} classList={{ selected: state().index === index() }} onMouseDown={(event) => event.preventDefault()} onMouseEnter={() => setWiki({ ...state(), index: index() })} onClick={() => insertWikiLink(page)}><Icon name="page" size={15}/>{page.title || "Sem título"}</button>}</For></div>}</Show></article><Show when={backlinks().length > 0}><section class="backlinks" aria-label="Links para esta página"><h2>Backlinks</h2><For each={backlinks()}>{(page) => <button onClick={() => void choose(page)}>{page.title || "Sem título"}<Icon name="arrowOut" size={15}/></button>}</For></section></Show>
       </Show>
@@ -665,5 +683,7 @@ export default function App() {
     <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
     <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>
     <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)} onBackup={backupNow} onRestore={restoreBackup}/></Show>
+    {/* Sempre por último: abre por cima de Configurações e do Histórico. */}
+    <Show when={question()}>{(ask) => <div class="modal-backdrop" role="presentation" onClick={(event) => { if (event.target === event.currentTarget) answer(false); }}><section ref={(el) => dialog(el, () => answer(false))} class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-text"><h2 id="confirm-title">{ask().title}</h2><p id="confirm-text">{ask().text}</p><div class="dialog-actions"><button class="secondary" onClick={() => answer(false)}>Cancelar</button><button class="danger" onClick={() => answer(true)}>{ask().action}</button></div></section></div>}</Show>
   </main>;
 }

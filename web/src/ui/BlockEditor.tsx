@@ -1,9 +1,10 @@
 import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import "./BlockEditor.css";
-import { fileToMarkdown } from "./editor/assets";
+import { assetUrl, fileToMarkdown } from "./editor/assets";
 import { enter, fitText } from "./motion";
 import { Icon } from "./icons";
+import { settings } from "./settings/store";
 
 type Kind = "paragraph" | "heading1" | "heading2" | "heading3" | "task" | "bullet" | "number" | "quote" | "toggle" | "callout" | "code" | "image" | "divider";
 type Block = { id: string; kind: Kind; text: string; title?: string; language?: string; checked?: boolean };
@@ -115,6 +116,37 @@ function highlight(text: string, language: string): string {
 
 /** Ajusta a altura ao conteúdo já ao montar (antes só acontecia ao digitar, e textos longos abriam cortados). */
 const fitHeight = (el: HTMLTextAreaElement) => requestAnimationFrame(() => fitText(el));
+
+/** Bloco de imagem: mostra a imagem com a legenda embaixo; vazio, pede um arquivo do computador ou um endereço. */
+function ImageBlock(props: { title: string; src: string; onChange: (patch: { title?: string; text?: string }) => void; onError?: (message: string) => void }) {
+  const [shown, setShown] = createSignal("");
+  const [broken, setBroken] = createSignal(false);
+  let picker!: HTMLInputElement;
+  createEffect(on(() => props.src.trim(), (src) => {
+    setBroken(false); setShown("");
+    if (/^(https?:\/\/|data:image\/)/.test(src)) { setShown(src); return; }
+    if (!src.startsWith("memo:")) { if (src) setBroken(true); return; }
+    void assetUrl(src.slice(5)).then((url) => { if (props.src.trim() !== src) return; if (url) setShown(url); else setBroken(true); });
+  }));
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    try {
+      const image = /^!\[([^\]]*)\]\(([^)]+)\)$/.exec(await fileToMarkdown(file));
+      if (!image) throw new Error("Escolha uma imagem PNG, JPEG, GIF ou WebP.");
+      props.onChange({ title: props.title || image[1], text: image[2] });
+    } catch (error) { props.onError?.(error instanceof Error ? error.message : "Não foi possível abrir a imagem."); }
+  };
+  return <div class="block-image" classList={{ filled: !!shown() && !broken() }}>
+    <input ref={picker} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; void pick(file); }}/>
+    <Show when={shown() && !broken()} fallback={<>
+      <Show when={broken()}><p class="block-image-missing" role="status">Não foi possível mostrar esta imagem. Confira o endereço ou escolha outra.</p></Show>
+      <div class="block-image-source"><button type="button" onClick={() => picker.click()}><Icon name="image" size={16}/>Escolher imagem</button><input value={props.src} aria-label="Endereço da imagem" placeholder="ou cole um endereço https://" onChange={(event) => props.onChange({ text: event.currentTarget.value.trim() })}/></div>
+    </>}>
+      <img src={shown()} alt={props.title} onError={() => setBroken(true)}/>
+      <div class="block-image-caption"><input value={props.title} aria-label="Descrição da imagem" placeholder="Descrição da imagem" onInput={(event) => props.onChange({ title: event.currentTarget.value })}/><button type="button" onClick={() => picker.click()}>Trocar</button></div>
+    </Show>
+  </div>;
+}
 
 export function BlockEditor(props: Props) {
   /* Store com reconcile por id: editar um bloco atualiza só aquele campo, sem recriar a lista (antes cada tecla
@@ -278,13 +310,20 @@ export function BlockEditor(props: Props) {
     }
     if (event.key === "/" && !block.text && target.selectionStart === 0) { event.preventDefault(); setCommand({ id: block.id, index: 0, query: "", mode: "insert" }); return; }
     if (event.key === " " && target.selectionStart === target.value.length) {
-      const shortcutKinds: Record<string, Kind> = { "#": "heading2", "##": "heading2", "###": "heading3", "-": "bullet", "[]": "task", ">": "quote", "```": "code" };
+      const shortcutKinds: Record<string, Kind> = { "#": "heading2", "##": "heading2", "###": "heading3", "-": "bullet", "1.": "number", "[]": "task", ">": "quote", "```": "code" };
       const kind = shortcutKinds[block.text];
       if (kind) { event.preventDefault(); change(block.id, { kind, text: "", ...(kind === "code" ? { language: "" } : {}) }); }
     }
   };
-  return <div class="block-editor" aria-label="Editor em blocos">
-    <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
+  /* Mudar a largura (janela, barra lateral) muda a quebra das linhas: sem reajustar, o texto ficava cortado embaixo. */
+  let width = 0, root!: HTMLDivElement;
+  const refitAll = () => root.querySelectorAll("textarea").forEach((field) => { field.style.height = ""; fitText(field); });
+  const refit = new ResizeObserver(([entry]) => { const next = Math.round(entry.contentRect.width); if (next !== width) { width = next; refitAll(); } });
+  // Trocar fonte, tamanho ou espaçamento nas Configurações também muda a altura do texto.
+  createEffect(on(() => [settings().font, settings().size, settings().density], () => requestAnimationFrame(refitAll), { defer: true }));
+  onCleanup(() => refit.disconnect());
+  return <div class="block-editor" aria-label="Editor em blocos" ref={(el) => { root = el; refit.observe(el); }}>
+    <For each={blocks()}>{(block, index) => <div class="block-row" data-block-id={block.id} data-kind={block.kind} onDragOver={(event) => { if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("text/memobot-block")) { event.preventDefault(); event.currentTarget.classList.add("is-drop-target"); } }} onDragLeave={(event) => event.currentTarget.classList.remove("is-drop-target")} onDrop={(event) => { event.currentTarget.classList.remove("is-drop-target"); const files = [...(event.dataTransfer?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); return; } event.preventDefault(); const from = event.dataTransfer?.getData("text/memobot-block"); if (from) move(from, block.id); }}>
       <div class="block-controls">
         <button class="block-add" aria-label="Adicionar bloco abaixo" title="Adicionar bloco abaixo" onClick={() => add("paragraph", block.id, true)}><Icon name="plus" size={16}/></button>
         <button class="block-grip" draggable="true" aria-label="Opções do bloco" aria-haspopup="listbox" aria-expanded={command()?.id === block.id && command()?.mode === "turn"} title="Clique para opções · arraste para mover" onClick={() => { if (command()?.id === block.id && command()?.mode === "turn") { setCommand(null); return; } setCommand({ id: block.id, index: 0, query: "", mode: "turn" }); const field = fieldOf(block.id); if (field) field.focus(); else requestAnimationFrame(() => document.getElementById(`cmd-${block.id}`)?.focus()); }} onDragStart={(event) => { setCommand(null); event.dataTransfer?.setData("text/memobot-block", block.id); if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"; }}>⠿</button>
@@ -299,18 +338,18 @@ export function BlockEditor(props: Props) {
               </div>
             }>
               <div class="block-code">
-                <div class="block-code-header"><span>CODE</span><input value={block.language ?? ""} aria-label="Linguagem do código" placeholder="linguagem" onInput={(event) => change(block.id, { language: event.currentTarget.value })}/></div>
-                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea {...menuAria(block.id)} rows={2} value={block.text} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
+                <div class="block-code-header"><span>Código</span><input value={block.language ?? ""} aria-label="Linguagem do código" placeholder="linguagem" onInput={(event) => change(block.id, { language: event.currentTarget.value })}/></div>
+                <div class="block-code-area"><pre aria-hidden="true" innerHTML={highlight(block.text, block.language ?? "")}/><textarea {...menuAria(block.id)} rows={2} value={block.text} ref={fitHeight} aria-label="Código" spellcheck="false" onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; const pre = input.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = input.scrollTop; pre.scrollLeft = input.scrollLeft; } change(block.id, { text: input.value }); }} onScroll={(event) => { const pre = event.currentTarget.previousElementSibling as HTMLElement | null; if (pre) { pre.scrollTop = event.currentTarget.scrollTop; pre.scrollLeft = event.currentTarget.scrollLeft; } }} data-menu-keys onKeyDown={(event) => shortcut(event, block)} onPaste={(event) => { const files = [...(event.clipboardData?.files ?? [])]; if (files.length) { event.preventDefault(); void insertFiles(block.id, files); } }} onContextMenu={(event) => { if (props.onContextMenu) { event.preventDefault(); props.onContextMenu(event, event.currentTarget, (value) => applyContextValue(block.id, value)); } }}/></div>
               </div>
             </Show>
           }>
             <section class={`block-callout ${block.kind}`}>
               <Show when={block.kind === "toggle"}><input class="block-toggle-title" value={block.title ?? ""} placeholder="Título do toggle" aria-label="Título do toggle" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/></Show>
-              <textarea {...menuAria(block.id)} rows={1} value={block.text} placeholder={block.kind === "callout" ? "Escreva uma chamada" : "Conteúdo do toggle"} aria-label={block.kind === "callout" ? "Conteúdo do callout" : "Conteúdo do toggle"} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }}/>
+              <textarea {...menuAria(block.id)} rows={1} value={block.text} ref={fitHeight} placeholder={block.kind === "callout" ? "Escreva uma chamada" : "Conteúdo do toggle"} aria-label={block.kind === "callout" ? "Conteúdo do callout" : "Conteúdo do toggle"} onInput={(event) => { const input = event.currentTarget; input.style.height = "auto"; input.style.height = `${input.scrollHeight}px`; change(block.id, { text: input.value }); }}/>
             </section>
           </Show>
         }>
-          <div class="block-image"><input value={block.title ?? ""} aria-label="Texto alternativo da imagem" placeholder="Descrição da imagem" onInput={(event) => change(block.id, { title: event.currentTarget.value })}/><input value={block.text} aria-label="Endereço da imagem" placeholder="URL ou anexo" onInput={(event) => change(block.id, { text: event.currentTarget.value })}/></div>
+          <ImageBlock title={block.title ?? ""} src={block.text} onChange={(patch) => change(block.id, patch)} onError={props.onError}/>
         </Show>
       }><hr/></Show>
       <Show when={command()?.id === block.id}><div class="block-command" id={`cmd-${block.id}`} tabIndex={-1} aria-activedescendant={commandItems().length ? optionId(block.id, command()!.index) : undefined} classList={{ turn: command()?.mode === "turn" }} role="listbox" aria-label={command()?.mode === "turn" ? "Transformar bloco" : "Inserir bloco"} ref={(el) => requestAnimationFrame(() => el.querySelector("[aria-selected=true]")?.scrollIntoView({ block: "nearest" }))}>

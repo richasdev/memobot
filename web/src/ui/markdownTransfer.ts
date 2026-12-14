@@ -1,4 +1,5 @@
 import { exportAllAssets, inlineAssets, restoreMarkdownAssets } from "./editor/assets";
+import { saveBlob } from "./saveFile";
 import type { Cover } from "./cover/store";
 import type { PageTemplate } from "./templates";
 
@@ -50,11 +51,5 @@ export async function parseMarkdown(file: File): Promise<ImportedMarkdown> {
   return { pages: [{ id: crypto.randomUUID(), parent_id: null, title: heading?.[1]?.trim() || title, content: heading ? markdown.replace(heading[0], "").replace(/^\s*\n/, "") : markdown, favorite: false, cover: null }], templates };
 }
 
-export function downloadMarkdown(markdown: string, filename: string) {
-  const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
+/** Salva a exportação em .md. Devolve false se a pessoa cancelar a janela de salvar. */
+export const downloadMarkdown = (markdown: string, filename: string) => saveBlob(new Blob([markdown], { type: "text/markdown;charset=utf-8" }), filename);

@@ -17,7 +17,7 @@ type Section = "aparencia" | "editor" | "captura" | "backup" | "atalhos";
 const sections: [Section, string][] = [["aparencia", "Aparência"], ["editor", "Editor"], ["captura", "Captura rápida"], ["backup", "Backup"], ["atalhos", "Atalhos"]];
 
 const shortcuts: [string, string][] = [
-  ["⌘ N", "Nova página"], ["⌘ K", "Buscar"], ["⌘ E", "Ler / editar"], ["⌘ J", "Abrir o Memo (IA)"],
+  ["⌘ N", "Nova página"], ["⌘⇧ N", "Nova página de modelo"], ["⌘ K", "Buscar"], ["⌘ E", "Ler / editar"], ["⌘ J", "Abrir o Memo (IA)"],
   ["⌘ \\", "Mostrar / ocultar barra lateral"], ["⌃⌘ F / F11", "Tela cheia"], ["⌘ ,", "Configurações"], ["⌘ S", "Salvar agora"],
   ["/", "Inserir bloco (linha vazia)"], ["⌥ ↑ / ⌥ ↓", "Mover linha"], ["↑ ↓ ← →", "Navegar na árvore de páginas"],
 ];
@@ -32,7 +32,7 @@ const Toggle = (props: { checked: boolean; onChange: (v: boolean) => void; label
 const Row = (props: { title: string; hint?: string; children: JSX.Element }) =>
   <div class="set-row"><div class="set-text"><strong>{props.title}</strong><Show when={props.hint}><span>{props.hint}</span></Show></div><div class="set-control">{props.children}</div></div>;
 
-export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void> }) {
+export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<boolean> }) {
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
@@ -160,7 +160,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
           <Row title="Intervalo automático" hint="O app cria o backup quando o intervalo vence, enquanto estiver aberto."><select class="backup-select" value={s().backupIntervalHours} onChange={(event) => set({ backupIntervalHours: Number(event.currentTarget.value) })}><option value="0">Desligado</option><option value="24">Diário</option><option value="168">Semanal</option><option value="720">Mensal</option></select></Row>
           <Row title="Manter backups" hint="0 mantém todos. Quando definido, só backups completos antigos do Memobot são removidos."><input class="backup-retention" type="number" min="0" max="1000" value={s().backupRetention} onChange={(event) => set({ backupRetention: Math.max(0, Number(event.currentTarget.value) || 0) })} aria-label="Quantidade de backups a manter"/></Row>
           <Row title="Backup manual"><button class="secondary" disabled={backupBusy() || !s().backupFolder} onClick={() => void runBackup()}>{backupBusy() ? "Salvando…" : "Fazer backup agora"}</button></Row>
-          <Row title="Restaurar páginas e anexos" hint="Escolha o memobot-export.md. O app confirma antes de substituir páginas com o mesmo ID."><input ref={backupInput} type="file" accept=".md,text/markdown" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void props.onRestore(file).then(() => setBackupStatus("Backup restaurado.")).catch((error) => setBackupStatus(error instanceof Error ? error.message : String(error))); }}/><button class="secondary" onClick={() => backupInput.click()}>Escolher exportação…</button></Row>
+          <Row title="Restaurar páginas e anexos" hint="Escolha o memobot-export.md. O app confirma antes de substituir páginas com o mesmo ID."><input ref={backupInput} type="file" accept=".md,text/markdown" hidden onChange={(event) => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (file) void props.onRestore(file).then((done) => { if (done) setBackupStatus("Backup restaurado."); }).catch((error) => setBackupStatus(error instanceof Error ? error.message : String(error))); }}/><button class="secondary" onClick={() => backupInput.click()}>Escolher exportação…</button></Row>
           <p class="backup-status" role="status">{backupStatus()}</p>
         </Show>
 
