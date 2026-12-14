@@ -469,6 +469,23 @@ impl Store {
             INSERT OR IGNORE INTO settings(key,value) VALUES ('history.max_versions','50'),('history.max_bytes','52428800');
             INSERT OR IGNORE INTO schema_migrations(version) VALUES (7);",
         )?;
+        let needs_trash_root = |conn: &Connection| {
+            conn.query_row(
+                "SELECT NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=8)",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+        };
+        if needs_trash_root(&conn)? {
+            let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+            if needs_trash_root(&tx)? {
+                tx.execute_batch(
+                    "ALTER TABLE pages ADD COLUMN trash_root_id TEXT;
+                    INSERT INTO schema_migrations(version) VALUES (8);",
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(Self { conn })
     }
 
@@ -790,7 +807,8 @@ impl Store {
             "WITH RECURSIVE descendants(id) AS (
                 SELECT id FROM pages WHERE id=?1
                 UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id
-             ) UPDATE pages SET deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                WHERE p.deleted_at IS NULL
+             ) UPDATE pages SET deleted_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),trash_root_id=?1
                WHERE id IN (SELECT id FROM descendants)",
             [id],
         )?;
@@ -822,11 +840,19 @@ impl Store {
         if !deleted {
             return Err(CoreError::NotFound);
         }
+        // Older databases only recorded the deletion timestamp for each subtree.
         tx.execute(
             "WITH RECURSIVE descendants(id) AS (
                 SELECT id FROM pages WHERE id=?1 AND deleted_at IS NOT NULL
-                UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id WHERE p.deleted_at IS NOT NULL
-             ) UPDATE pages SET deleted_at=NULL WHERE id IN (SELECT id FROM descendants)",
+                UNION ALL SELECT p.id FROM pages p JOIN descendants d ON p.parent_id=d.id
+                JOIN pages root ON root.id=?1
+                WHERE p.deleted_at IS NOT NULL AND (
+                    p.trash_root_id=?1 OR (
+                        root.trash_root_id IS NULL AND p.trash_root_id IS NULL
+                        AND p.deleted_at=root.deleted_at
+                    )
+                )
+             ) UPDATE pages SET deleted_at=NULL,trash_root_id=NULL WHERE id IN (SELECT id FROM descendants)",
             [id],
         )?;
         tx.commit()?;
@@ -1005,7 +1031,7 @@ impl Store {
             legacy.validate()?;
             self.conn.execute(
                 "INSERT INTO page_covers(page_id,src,y)
-                 SELECT id,?2,?3 FROM pages WHERE id=?1
+                 SELECT id,?2,?3 FROM pages WHERE id=?1 AND deleted_at IS NULL
                  ON CONFLICT(page_id) DO NOTHING",
                 params![id, legacy.src, legacy.y],
             )?;
@@ -1013,7 +1039,8 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT src,y FROM page_covers WHERE page_id=?1 AND src IS NOT NULL",
+                "SELECT c.src,c.y FROM page_covers c JOIN pages p ON p.id=c.page_id
+                 WHERE p.id=?1 AND p.deleted_at IS NULL AND c.src IS NOT NULL",
                 [id],
                 |row| {
                     Ok(PageCover {
@@ -1033,7 +1060,7 @@ impl Store {
         let (src, y) = cover.map_or((None, 50.0), |value| (Some(value.src.as_str()), value.y));
         let affected = self.conn.execute(
             "INSERT INTO page_covers(page_id,src,y)
-             SELECT id,?2,?3 FROM pages WHERE id=?1
+             SELECT id,?2,?3 FROM pages WHERE id=?1 AND deleted_at IS NULL
              ON CONFLICT(page_id) DO UPDATE SET src=excluded.src,y=excluded.y",
             params![id, src, y],
         )?;
@@ -1109,6 +1136,51 @@ mod tests {
             .contains("second line"));
         db.delete_page(&root.id).unwrap();
         assert!(db.get_page(&child.id).is_err());
+    }
+
+    #[test]
+    fn restoring_a_parent_keeps_separately_deleted_children_in_trash() {
+        let db = Store::in_memory().unwrap();
+        let root = db.create_page("Root", None, "").unwrap();
+        let child = db.create_page("Child", Some(&root.id), "").unwrap();
+        let sibling = db.create_page("Sibling", Some(&root.id), "").unwrap();
+        let grandchild = db.create_page("Grandchild", Some(&child.id), "").unwrap();
+        db.delete_page(&child.id).unwrap();
+        db.delete_page(&root.id).unwrap();
+
+        // Distinct deletions can occur in the same millisecond.
+        db.conn
+            .execute("UPDATE pages SET deleted_at='2026-12-14T00:00:00.000Z'", [])
+            .unwrap();
+        db.restore_page(&root.id).unwrap();
+        assert!(db.get_page(&sibling.id).is_ok());
+        assert!(matches!(db.get_page(&child.id), Err(CoreError::NotFound)));
+        assert!(matches!(
+            db.get_page(&grandchild.id),
+            Err(CoreError::NotFound)
+        ));
+        assert_eq!(db.list_trash().unwrap()[0].id, child.id);
+
+        db.restore_page(&child.id).unwrap();
+        assert!(db.get_page(&grandchild.id).is_ok());
+        assert!(db.list_trash().unwrap().is_empty());
+    }
+
+    #[test]
+    fn restores_a_subtree_deleted_before_the_trash_root_migration() {
+        let db = Store::in_memory().unwrap();
+        let root = db.create_page("Root", None, "").unwrap();
+        let child = db.create_page("Child", Some(&root.id), "").unwrap();
+        db.conn
+            .execute_batch(
+                "UPDATE pages SET deleted_at='2026-12-14T00:00:00.000Z';
+                 ALTER TABLE pages DROP COLUMN trash_root_id;
+                 DELETE FROM schema_migrations WHERE version=8;",
+            )
+            .unwrap();
+        let db = Store::configure(db.conn).unwrap();
+        db.restore_page(&root.id).unwrap();
+        assert!(db.get_page(&child.id).is_ok());
     }
 
     #[test]
@@ -1198,9 +1270,12 @@ mod tests {
         db.set_page_cover(&page.id, Some(&edited)).unwrap();
         db.delete_page(&parent.id).unwrap();
         assert_eq!(db.page_cover(&page.id, None).unwrap(), None);
+        assert_eq!(db.page_cover(&page.id, Some(&legacy)).unwrap(), None);
         assert!(matches!(
             db.set_page_cover(&page.id, Some(&edited)),
             Err(CoreError::NotFound)
         ));
+        db.restore_page(&parent.id).unwrap();
+        assert_eq!(db.page_cover(&page.id, None).unwrap(), Some(edited));
     }
 }

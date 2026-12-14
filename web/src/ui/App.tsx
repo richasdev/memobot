@@ -24,7 +24,22 @@ import { loadTemplates, mergeTemplates, saveTemplates, type PageTemplate } from 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const isCaptureWindow = new URLSearchParams(window.location.search).get("capture") === "1";
-const localRead = (): Page[] => (JSON.parse(localStorage.getItem(browserKey) || "[]") as Page[]).map((page) => ({ ...page, favorite: Boolean(page.favorite), deleted_at: page.deleted_at ?? null }));
+type LocalPage = Page & { trashRootId?: string };
+const localRead = (): LocalPage[] => (JSON.parse(localStorage.getItem(browserKey) || "[]") as LocalPage[]).map((page) => ({ ...page, favorite: Boolean(page.favorite), deleted_at: page.deleted_at ?? null }));
+const localTrash = (pages: LocalPage[]) => pages.filter((page) =>
+  page.deleted_at && !pages.some((parent) => parent.id === page.parent_id && parent.deleted_at),
+);
+const localSubtree = (pages: LocalPage[], root: LocalPage, includes: (page: LocalPage) => boolean) => {
+  const branch = new Set([root.id]);
+  let count = 0;
+  while (count !== branch.size) {
+    count = branch.size;
+    for (const page of pages) {
+      if (page.parent_id && branch.has(page.parent_id) && includes(page)) branch.add(page.id);
+    }
+  }
+  return pages.filter((page) => branch.has(page.id));
+};
 const localHistoryKey = "memobot.history";
 const readLocalHistory = (): Record<string, PageVersion[]> => { try { return JSON.parse(localStorage.getItem(localHistoryKey) || "{}"); } catch { return {}; } };
 const trimLocalHistory = (history: Record<string, PageVersion[]>, maxVersions = settings().historyMaxVersions, maxBytes = settings().historyMaxBytes) => {
@@ -52,9 +67,31 @@ const call = async <T,>(command: string, args?: Record<string, unknown>): Promis
   if (command === "import_page") { const now = new Date().toISOString(); const requestedId = String(args?.id ?? crypto.randomUUID()); const page = { id: pages.some((p) => p.id === requestedId) ? crypto.randomUUID() : requestedId, title: args?.title as string, content: args?.content as string, parent_id: ((args?.parentId ?? args?.parent_id) as string | null) ?? null, updated_at: now, favorite: false, deleted_at: null }; pages.push(page); localStorage.setItem(browserKey, JSON.stringify(pages)); return page as T; }
   if (command === "update_page") { const i = pages.findIndex((p) => p.id === args?.id && !p.deleted_at); if (i < 0) throw new Error("Page not found"); if (pages[i].title !== args?.title || pages[i].content !== args?.content) captureLocalVersion(pages[i]); pages[i] = { ...pages[i], title: args?.title as string, content: args?.content as string, parent_id: ("parentId" in (args ?? {}) ? args?.parentId : args?.parent_id) as string | null ?? null, updated_at: new Date().toISOString() }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
   if (command === "set_page_favorite") { const i = pages.findIndex((p) => p.id === args?.id); if (i < 0) throw new Error("Page not found"); pages[i] = { ...pages[i], favorite: Boolean(args?.favorite) }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
-  if (command === "delete_page") { const remove = new Set([String(args?.id)]); let count = 0; while (count !== remove.size) { count = remove.size; pages.forEach((p) => { if (p.parent_id && remove.has(p.parent_id)) remove.add(p.id); }); } const deletedAt = new Date().toISOString(); pages.forEach((p) => { if (remove.has(p.id)) p.deleted_at = deletedAt; }); localStorage.setItem(browserKey, JSON.stringify(pages)); return undefined as T; }
-  if (command === "list_trash") return pages.filter((p) => p.deleted_at && (!p.parent_id || !pages.some((parent) => parent.id === p.parent_id && parent.deleted_at))) as T;
-  if (command === "restore_page") { const restore = new Set([String(args?.id)]); let count = 0; while (count !== restore.size) { count = restore.size; pages.forEach((p) => { if (p.parent_id && restore.has(p.parent_id) && p.deleted_at) restore.add(p.id); }); } pages.forEach((p) => { if (restore.has(p.id)) p.deleted_at = null; }); localStorage.setItem(browserKey, JSON.stringify(pages)); return undefined as T; }
+  if (command === "delete_page") {
+    const root = pages.find((page) => page.id === args?.id && !page.deleted_at);
+    if (!root) throw new Error("Page not found");
+    const deletedAt = new Date().toISOString();
+    for (const page of localSubtree(pages, root, (page) => !page.deleted_at)) {
+      page.deleted_at = deletedAt;
+      page.trashRootId = root.id;
+    }
+    localStorage.setItem(browserKey, JSON.stringify(pages));
+    return undefined as T;
+  }
+  if (command === "list_trash") return localTrash(pages) as T;
+  if (command === "restore_page") {
+    const root = localTrash(pages).find((page) => page.id === args?.id);
+    if (!root) throw new Error("Page not found");
+    const belongsToDeletion = (page: LocalPage) => root.trashRootId
+      ? page.trashRootId === root.id
+      : !page.trashRootId && page.deleted_at === root.deleted_at;
+    for (const page of localSubtree(pages, root, belongsToDeletion)) {
+      page.deleted_at = null;
+      delete page.trashRootId;
+    }
+    localStorage.setItem(browserKey, JSON.stringify(pages));
+    return undefined as T;
+  }
   if (command === "list_page_versions") return (readLocalHistory()[String(args?.id)] ?? []).slice().reverse() as T;
   if (command === "restore_page_version") { const id = String(args?.id); const version = (readLocalHistory()[id] ?? []).find((item) => item.id === args?.versionId); const i = pages.findIndex((page) => page.id === id && !page.deleted_at); if (!version || i < 0) throw new Error("Version not found"); captureLocalVersion(pages[i], true); pages[i] = { ...pages[i], title: version.title, content: version.content, updated_at: new Date().toISOString() }; localStorage.setItem(browserKey, JSON.stringify(pages)); return pages[i] as T; }
   if (command === "page_history_status") { const all = Object.values(readLocalHistory()).flat(); return { version_count: all.length, storage_bytes: all.reduce((sum, item) => sum + new Blob([item.title, item.content]).size, 0), max_versions: settings().historyMaxVersions, max_bytes: settings().historyMaxBytes } as T; }
@@ -358,15 +395,19 @@ export default function App() {
     const parsed = await parseMarkdown(file);
     const incoming = parsed.pages;
     const available = await call<Page[]>("list_pages");
-    const trash = await call<Page[]>("list_trash");
+    let trash = await call<Page[]>("list_trash");
     const known = new Map(available.map((page) => [page.id, page]));
     const pending = [...incoming];
     let count = 0;
     while (pending.length) {
       const index = pending.findIndex((page) => !page.parent_id || known.has(page.parent_id) || !pending.some((other) => other.id === page.parent_id));
       const [page] = pending.splice(index < 0 ? 0 : index, 1);
-      if (trash.some((item) => item.id === page.id)) await call("restore_page", { id: page.id });
-      if (known.has(page.id) || trash.some((item) => item.id === page.id)) {
+      if (trash.some((item) => item.id === page.id)) {
+        await call("restore_page", { id: page.id });
+        for (const restored of await call<Page[]>("list_pages")) known.set(restored.id, restored);
+        trash = await call<Page[]>("list_trash");
+      }
+      if (known.has(page.id)) {
         await call<Page>("update_page", { id: page.id, title: page.title, content: page.content, parentId: page.parent_id });
       } else {
         await call<Page>("import_page", { id: page.id, title: page.title, content: page.content, parentId: known.has(page.parent_id ?? "") ? page.parent_id : null });
