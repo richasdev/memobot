@@ -1,5 +1,5 @@
 import { For, Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
-import { animate, createTimeline, stagger, svg, utils } from "animejs";
+import { animate, createTimeline, stagger, utils } from "animejs";
 import { Mascot } from "./Mascot";
 import { reduced } from "./motion";
 import { appPalette } from "./settings/palette";
@@ -15,8 +15,8 @@ export const openOnboarding = () => setOpen(true);
 type Step = { id: string; kicker: string; title: string; text: string };
 const steps: Step[] = [
   { id: "oi", kicker: "Boas-vindas", title: "Oi, eu sou o Memo.", text: "Suas notas ficam neste computador e podem ser exportadas em Markdown. Você pode começar sem criar conta." },
-  { id: "barra", kicker: "Escrever", title: "Digite / para criar qualquer coisa", text: "Títulos, tarefas, tabelas com fórmulas, gráficos e desenhos saem do mesmo atalho. Continue digitando para filtrar." },
-  { id: "tinta", kicker: "Destacar", title: "Cor, marca-texto e rabisco", text: "Selecione um trecho para colorir ou marcar. Para desenhar à mão livre, use o bloco Desenho." },
+  { id: "barra", kicker: "Escrever", title: "Crie blocos com /", text: "No editor de blocos, digite /tar em uma linha vazia e pressione Enter para inserir uma tarefa." },
+  { id: "tarefas", kicker: "Organizar", title: "Marque o que já fez", text: "Escreva uma tarefa e pressione Enter para criar a próxima. Clique na caixa para marcar o que terminou." },
   { id: "estilo", kicker: "Aparência", title: "Deixe com a sua cara", text: "Escolha o tema e a cor do app. Dá para mudar depois em Configurações › Aparência." },
   { id: "pronto", kicker: "Pronto", title: "Tudo pronto para começar", text: "Esses atalhos resolvem quase tudo. O resto aparece quando você precisar." },
 ];
@@ -118,7 +118,7 @@ export function Onboarding(props: { onCreate: () => void }) {
         <Switch>
           <Match when={step() === 0}><HelloDemo/></Match>
           <Match when={step() === 1}><SlashDemo/></Match>
-          <Match when={step() === 2}><InkDemo/></Match>
+          <Match when={step() === 2}><TasksDemo/></Match>
           <Match when={step() === 3}><StyleDemo/></Match>
           <Match when={step() === 4}><KeysDemo/></Match>
         </Switch>
@@ -177,7 +177,7 @@ function useLoop(build: () => { pause(): unknown } | undefined) {
 
 function HelloDemo() {
   let box!: HTMLDivElement;
-  const chips = [["#", "Título"], ["☐", "Tarefa"], ["∑", "Conta"], ["▦", "Tabela"], ["◔", "Gráfico"], ["✎", "Desenho"]];
+  const chips = [["##", "Subtítulo"], ["☐", "Tarefa"], ["•", "Lista"], ["❯", "Citação"], ["<>", "Código"], ["▧", "Imagem"]];
   useLoop(() => {
     const memo = box.querySelector(".onb-memo")!, items = box.querySelectorAll(".onb-chip");
     animate(memo, { scale: [0.4, 1], rotate: [-12, 0], duration: 900, ease: "outElastic(1, .55)" });
@@ -197,51 +197,31 @@ function SlashDemo() {
   let box!: HTMLDivElement;
   const [typed, setTyped] = createSignal("");
   const [sel, setSel] = createSignal(-1);
-  const items: [string, string][] = [["#", "Título"], ["☐", "Lista de tarefas"], ["▦", "Tabela com fórmulas"], ["◔", "Gráfico de barras"], ["✎", "Desenho"]];
-  const shown = () => (typed().length > 1 ? items.filter(([, l]) => l.toLowerCase().includes(typed().slice(1))) : items);
+  const items = [["##", "Subtítulo"], ["•", "Lista"], ["☐", "Tarefa"], ["❯", "Citação"], ["<>", "Código"]];
+  const shown = () => items.filter(([, label]) => label.toLowerCase().includes(typed().slice(1)));
   useLoop(() => {
-    const menu = box.querySelector(".onb-menu")!, chart = box.querySelector(".onb-chart")!, bars = box.querySelectorAll(".onb-chart i");
-    const type = (text: string) => () => setTyped(text);
-    return createTimeline({ loop: true, loopDelay: 300 })
-      .call(() => { setTyped(""); setSel(-1); utils.set(menu, { opacity: 0, translateY: -4 }); utils.set(chart, { opacity: 0 }); utils.set(bars, { scaleY: 0 }); }, 0)
-      .call(type("/"), 500)
-      .add(menu, { opacity: 1, translateY: 0, duration: 220, ease: "outQuad" }, 540)
-      .call(() => setSel(0), 700).call(() => setSel(1), 950)
-      .call(type("/g"), 1300).call(type("/gr"), 1420).call(type("/grá"), 1540)
-      .call(() => setSel(0), 1600)
-      .add(menu, { opacity: 0, scale: 0.98, duration: 160, ease: "inQuad" }, 2200)
-      .call(() => setTyped(""), 2360)
-      .add(chart, { opacity: 1, duration: 200 }, 2380)
-      .add(bars, { scaleY: [0, 1], duration: 900, delay: stagger(90), ease: "outElastic(1, .7)" }, 2400)
-      .add(chart, { opacity: 0, duration: 260 }, 4300);
+    const menu = box.querySelector(".onb-menu")!;
+    return createTimeline({ loop: true, loopDelay: 1300 })
+      .call(() => { setTyped("/"); setSel(-1); }, 0)
+      .add(menu, { opacity: [0, 1], translateY: [-4, 0], duration: 220 }, 100)
+      .call(() => setTyped("/t"), 850)
+      .call(() => setTyped("/ta"), 1100)
+      .call(() => { setTyped("/tar"); setSel(0); }, 1350);
   });
   return <div ref={box} class="onb-page">
     <div class="onb-line w60"/><div class="onb-line w80"/>
-    <div class="onb-input">{typed()}<i class="onb-caret"/></div>
+    <div class="onb-input">{typed() || "/"}<i class="onb-caret"/></div>
     <div class="onb-menu">
       <For each={shown()}>{([icon, label], i) => <div classList={{ on: i() === sel() }}><b>{icon}</b>{label}</div>}</For>
     </div>
-    <div class="onb-chart"><For each={[42, 70, 55, 88, 64]}>{(h) => <i style={{ height: `${h}%` }}/>}</For></div>
   </div>;
 }
 
-function InkDemo() {
-  let box!: HTMLDivElement;
-  useLoop(() => {
-    const marks = box.querySelectorAll(".onb-mark"), word = box.querySelector(".onb-colored")!;
-    const loops = svg.createDrawable(box.querySelectorAll(".onb-scribble path"));
-    return createTimeline({ loop: true, loopDelay: 1200 })
-      .call(() => { utils.set(marks, { "--p": "0%" }); word.classList.remove("on"); utils.set(loops, { draw: "0 0" }); }, 0)
-      .add(marks, { "--p": "100%", duration: 520, delay: stagger(520, { start: 300 }), ease: "inOutQuad" }, 0)
-      .call(() => word.classList.add("on"), 1500)
-      .add(loops, { draw: ["0 0", "0 1"], duration: 900, delay: stagger(300), ease: "inOutQuad" }, 1900);
-  });
-  return <div ref={box} class="onb-ink">
-    <p>Reunião de <span class="onb-mark mk-amarelo">sexta</span>: fechar o <span class="onb-mark mk-verde">orçamento</span> e mandar a <span class="onb-colored">proposta</span> até <span class="onb-mark mk-rosa">dia 12</span>.</p>
-    <svg class="onb-scribble" viewBox="0 0 400 110" fill="none" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M40 70c30-40 70-40 90-10s50 30 80-5 60-30 85 0 40 25 70 0" style={{ stroke: "var(--accent, var(--text))" }} stroke-width="3"/>
-      <path d="M300 28l14 14 26-30" style={{ stroke: "var(--c-verde, #448361)" }} stroke-width="4"/>
-    </svg>
+function TasksDemo() {
+  return <div class="onb-tasks">
+    <p><span>☑</span> <s>Revisar o orçamento</s></p>
+    <p><span>☑</span> <s>Confirmar a reunião</s></p>
+    <p><span>☐</span> Enviar a proposta</p>
   </div>;
 }
 

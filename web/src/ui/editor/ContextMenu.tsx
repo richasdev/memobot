@@ -1,6 +1,7 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { colors } from "../blocks/markdown";
 import { fileToMarkdown } from "./assets";
+import { Icon } from "../icons";
 export { fileToMarkdown };
 
 /** Menu do botão direito no editor, no estilo do Notion. Trabalha direto no texto Markdown da página. */
@@ -10,7 +11,7 @@ type Sub = "cor" | "transformar" | null;
 
 const colorNames: Record<(typeof colors)[number], string> = { cinza: "Cinza", marrom: "Marrom", laranja: "Laranja", amarelo: "Amarelo", verde: "Verde", azul: "Azul", roxo: "Roxo", rosa: "Rosa", vermelho: "Vermelho" };
 const blockPrefix = /^(\s*)(#{1,3} |- \[[ xX]\] |[-*] |\d+\. |> )?/;
-const turnInto: [string, string, string][] = [["Texto", "", "Aa"], ["Título 1", "# ", "H1"], ["Título 2", "## ", "H2"], ["Título 3", "### ", "H3"], ["Lista", "- ", "•"], ["Lista numerada", "1. ", "1."], ["Tarefa", "- [ ] ", "☐"], ["Citação", "> ", "“"]];
+const turnInto: [string, string, string][] = [["Texto", "", "text"], ["Título 1", "# ", "heading1"], ["Título 2", "## ", "heading2"], ["Título 3", "### ", "heading3"], ["Lista", "- ", "bullet"], ["Lista numerada", "1. ", "number"], ["Tarefa", "- [ ] ", "task"], ["Citação", "> ", "quote"]];
 export function EditorContextMenu(props: Props) {
   const [sub, setSub] = createSignal<Sub>(null);
   const [pos, setPos] = createSignal({ x: props.x, y: props.y });
@@ -123,21 +124,21 @@ export function EditorContextMenu(props: Props) {
         <button role="menuitem" class="ctx-fmt" title="Tachado" aria-label="Tachado" onClick={() => wrap("~~")}><s>S</s></button>
         <button role="menuitem" class="ctx-fmt" title="Código" aria-label="Código" onClick={() => wrap("`")}><code>{"<>"}</code></button>
         <button role="menuitem" class="ctx-fmt" title="Marca-texto" aria-label="Marca-texto" onClick={() => wrap("==")}><span class="ctx-mark">A</span></button>
-        <button role="menuitem" class="ctx-fmt" title="Link" aria-label="Link" onClick={link}><span>↗</span></button>
+        <button role="menuitem" class="ctx-fmt" title="Link" aria-label="Link" onClick={link}><Icon name="arrowOut" size={15}/></button>
       </div>
       <Sep/>
       <Item icon={<span class="ctx-a">A</span>} label="Cor" sub="cor"/>
-      <Item icon="⇄" label="Transformar em" sub="transformar"/>
+      <Item icon={<Icon name="swap" size={15}/>} label="Transformar em" sub="transformar"/>
       <Sep/>
-      <Item icon={<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="2"/><circle cx="6" cy="7" r="1.2"/><path d="m3 12 3.5-3.5L9 11l2-2 2.5 2.5"/></svg>} label="Enviar imagem…" onClick={() => imageRef.click()}/>
+      <Item icon={<Icon name="image" size={15}/>} label="Enviar imagem…" onClick={() => imageRef.click()}/>
       <Item icon={<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M10.5 4.5 5.2 9.8a1.6 1.6 0 0 0 2.3 2.3l5.6-5.6a3 3 0 0 0-4.2-4.2L3.3 7.9a4.3 4.3 0 0 0 6.1 6.1l4.1-4.1"/></svg>} label="Enviar arquivo…" onClick={() => fileRef.click()}/>
       <Sep/>
-      <Item icon="✂" label="Recortar" hint="⌘X" disabled={!hasSelection} onClick={() => void clipboard("cut")}/>
-      <Item icon="⧉" label="Copiar" hint="⌘C" disabled={!hasSelection} onClick={() => void clipboard("copy")}/>
-      <Item icon="⎘" label="Colar" hint="⌘V" onClick={() => void clipboard("paste")}/>
+      <Item icon={<Icon name="cut" size={15}/>} label="Recortar" hint="⌘X" disabled={!hasSelection} onClick={() => void clipboard("cut")}/>
+      <Item icon={<Icon name="copy" size={15}/>} label="Copiar" hint="⌘C" disabled={!hasSelection} onClick={() => void clipboard("copy")}/>
+      <Item icon={<Icon name="paste" size={15}/>} label="Colar" hint="⌘V" onClick={() => void clipboard("paste")}/>
       <Sep/>
-      <Item icon="⊕" label="Duplicar bloco" onClick={duplicate}/>
-      <Item icon="⌫" label="Excluir bloco" danger onClick={remove}/>
+      <Item icon={<Icon name="duplicate" size={15}/>} label="Duplicar bloco" onClick={duplicate}/>
+      <Item icon={<Icon name="trash" size={15}/>} label="Excluir bloco" danger onClick={remove}/>
     </div>
 
     <Show when={sub() === "cor"}>
@@ -151,8 +152,8 @@ export function EditorContextMenu(props: Props) {
     </Show>
     <Show when={sub() === "transformar"}>
       <div class="ctx-sub" onMouseEnter={holdSub} onMouseMove={holdSub} classList={{ left: subLeft() }} role="menu" aria-label="Transformar em" style={{ top: `${(ref?.querySelector<HTMLElement>("[data-sub=transformar]")?.offsetTop ?? 70) - 6}px` }}>
-        <For each={turnInto}>{([label, prefix, icon]) => <Item icon={icon} label={label} onClick={() => transform(prefix)}/>}</For>
-        <Item icon="</>" label="Código" onClick={codeBlock}/>
+        <For each={turnInto}>{([label, prefix, icon]) => <Item icon={<Icon name={icon} size={15}/>} label={label} onClick={() => transform(prefix)}/>}</For>
+        <Item icon={<Icon name="code" size={15}/>} label="Código" onClick={codeBlock}/>
       </div>
     </Show>
 

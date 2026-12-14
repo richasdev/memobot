@@ -1,5 +1,6 @@
 import { For, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 import { type Cover as CoverData, fileToCover, gallery, getCover, setCover } from "./store";
+import { Icon } from "../icons";
 
 type Tab = "galeria" | "enviar" | "link";
 
@@ -21,7 +22,12 @@ export function PageCover(props: { pageId: string }) {
   const errorText = (error: unknown, fallback: string) =>
     typeof error === "string" ? error : error instanceof Error ? error.message : fallback;
 
+  /* Só recarrega quando a página muda de verdade. Salvar troca o objeto da página ativa (mesmo id), e recarregar
+     aqui sumia com a capa por um instante: a página inteira pulava ~300 px a cada salvamento. */
+  let loadedId: string | undefined;
   createEffect(on(() => props.pageId, (id) => {
+    if (id === loadedId) return;
+    loadedId = id;
     const current = ++revision;
     setLocal(null);
     setPicker(false);
@@ -129,7 +135,7 @@ export function PageCover(props: { pageId: string }) {
   return <><Show when={cover()} fallback={
     <div class="cover-slot">
       <div class="cover-ghost">
-        <button class="cover-trigger" disabled={busy()} onClick={random} title="Adicionar uma capa da galeria">▭ Adicionar capa</button>
+        <button class="cover-trigger" disabled={busy()} onClick={random} title="Adicionar uma capa da galeria"><Icon name="image" size={15}/>Adicionar capa</button>
         <button class="cover-trigger more" onClick={() => openPicker()} aria-label="Escolher capa">Escolher…</button>
       </div>
       <Show when={picker()}><Picker/></Show>

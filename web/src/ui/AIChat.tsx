@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Mascot, type MascotMood } from "./Mascot";
 import { ProviderSettings, loadStatus, ready, unavailable } from "./ProviderSettings";
 import { type AISettings, baseUrlFor, loadSettings, providerById } from "./providers";
+import { Icon } from "./icons";
 
 export type ChatMessage = { role: "user" | "assistant"; content: string; error?: boolean };
 export type ChatContext = { title: string; content: string } | null;
@@ -139,8 +140,8 @@ export function AIChat(props: { context: () => ChatContext; onInsert?: (text: st
           </Show>
           <div class="ai-head-actions">
             <button class="ai-provider" title="Trocar provedor de IA" aria-label={`Provedor: ${providerById(ai().provider).name}. Trocar`} disabled={busy() || checking()} onClick={() => toggleSettings(true)}><i classList={{ off: !connected() }}/>{providerById(ai().provider).short}</button>
-            <Show when={messages().length}><button class="icon-button" title="Nova conversa" aria-label="Nova conversa" disabled={busy()} onClick={() => { setMessages([]); setMood("idle"); inputRef?.focus(); }}>↺</button></Show>
-            <button ref={closeRef} class="icon-button" title="Fechar (Esc)" aria-label="Fechar chat" onClick={() => toggle(false)}>×</button>
+            <Show when={messages().length}><button class="icon-button" title="Nova conversa" aria-label="Nova conversa" disabled={busy()} onClick={() => { setMessages([]); setMood("idle"); inputRef?.focus(); }}><Icon name="refresh" size={15}/></button></Show>
+            <button ref={closeRef} class="icon-button" title="Fechar (Esc)" aria-label="Fechar chat" onClick={() => toggle(false)}><Icon name="close" size={16}/></button>
           </div>
         </header>
 

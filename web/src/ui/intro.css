@@ -54,8 +54,8 @@
 .onb-chip{position:absolute;left:50%;top:50%;display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:99px;background:var(--surface);box-shadow:var(--elev-1);font-size:var(--t-xs);font-weight:var(--w-medium);white-space:nowrap;translate:calc(cos(var(--a)) * 128px - 50%) calc(sin(var(--a)) * 118px - 50%)}
 .onb-chip b{color:var(--accent-ink,var(--muted));font-weight:var(--w-semibold)}
 
-/* Passo 2: página com menu / e gráfico */
-.onb-page{width:300px;height:250px;padding:22px;border-radius:12px;background:var(--surface);box-shadow:var(--elev-2)}
+/* Passo 2: página com menu / */
+.onb-page{position:relative;width:300px;height:270px;padding:22px;border-radius:12px;background:var(--surface);box-shadow:var(--elev-2)}
 .onb-line{height:8px;margin-bottom:10px;border-radius:4px;background:var(--line)}
 .onb-line.w60{width:60%;height:12px;background:var(--line-strong)}.onb-line.w80{width:85%}
 .onb-input{display:flex;align-items:center;height:22px;margin-top:14px;font:500 var(--t-base)/1 var(--font)}
@@ -66,19 +66,10 @@
 .onb-menu div b{width:14px;color:var(--muted);text-align:center;font-weight:var(--w-semibold)}
 .onb-menu div.on{background:var(--selected);color:var(--text)}
 :root[data-accent] .onb-menu div.on{background:var(--accent-soft)}
-.onb-chart{position:absolute;left:22px;right:22px;bottom:22px;height:110px;display:flex;align-items:flex-end;gap:10px;padding-bottom:1px;border-bottom:1px solid var(--line-strong);opacity:0}
-.onb-chart i{flex:1;border-radius:4px 4px 0 0;background:var(--accent,var(--text));transform-origin:bottom}
-.onb-chart i:nth-child(even){opacity:.55}
 
-/* Passo 3: marca-texto e rabisco */
-.onb-ink{position:relative;width:320px}
-.onb-ink p{margin:0;padding:22px;border-radius:12px;background:var(--surface);box-shadow:var(--elev-2);font-size:17px;line-height:1.7}
-.onb-mark{--p:100%;padding:0 2px;border-radius:3px;background:linear-gradient(var(--mk),var(--mk)) no-repeat 0 0/var(--p) 100%}
-.onb-mark.mk-amarelo{--mk:var(--mk-amarelo,#ffeb52)}.onb-mark.mk-verde{--mk:var(--mk-verde,#aaf08f)}.onb-mark.mk-rosa{--mk:var(--mk-rosa,#ffa8d2)}
-:root[data-theme="dark"] .onb-mark{color:#1b1b1a}
-.onb-colored{transition:color var(--dur-layout) var(--ease-out);font-weight:var(--w-semibold)}
-.onb-colored.on{color:var(--c-azul,#337ea9)}
-.onb-scribble{position:absolute;left:-30px;right:-30px;bottom:-104px;width:calc(100% + 60px);height:auto;pointer-events:none}
+.onb-tasks{padding:22px;border-radius:12px;background:var(--surface);box-shadow:var(--elev-2);font-size:17px}
+.onb-tasks span{color:var(--accent-ink,var(--text))}
+.onb-tasks s{color:var(--muted)}
 
 /* Passo 4: tema e cor (interativo) */
 .onb-style{display:flex;flex-direction:column;align-items:center;gap:26px;padding:20px}
