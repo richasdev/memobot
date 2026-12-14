@@ -10,11 +10,11 @@
     "build:universal": "tauri build --target universal-apple-darwin"
   },
   "dependencies": {
+    "animejs": "^5.0.0",
+    "motion": "^12.43.0",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
-    "animejs": "^5.0.0",
     "katex": "^0.19.1",
-    "motion": "^12.43.0",
     "solid-js": "^1.9.0"
   },
   "devDependencies": {

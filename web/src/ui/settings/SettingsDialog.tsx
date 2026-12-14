@@ -34,7 +34,7 @@ const Toggle = (props: { checked: boolean; onChange: (v: boolean) => void; label
 const Row = (props: { title: string; hint?: string; children: JSX.Element }) =>
   <div class="set-row"><div class="set-text"><strong>{props.title}</strong><Show when={props.hint}><span>{props.hint}</span></Show></div><div class="set-control">{props.children}</div></div>;
 
-export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void>}) {
+export function SettingsDialog(props: { onClose: () => void; onBackup: () => Promise<void>; onRestore: (file: File) => Promise<void> }) {
   const [section, setSection] = createSignal<Section>("aparencia");
   let ref!: HTMLDivElement;
   const s = settings; const set = (p: Partial<Settings>) => updateSettings(p);
