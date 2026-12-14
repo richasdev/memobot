@@ -1,15 +1,24 @@
 .block-editor{width:100%;padding:4px 0 32px}
 .block-row{position:relative;margin:2px 0;padding:3px 0;min-height:38px}
+/* A área de hover da linha inclui a margem esquerda, para o ⠿ e o + continuarem visíveis ao irem até eles. */
+.block-row::before{content:"";position:absolute;left:-44px;top:0;bottom:0;width:44px}
 .block-row.is-drop-target{box-shadow:inset 0 2px 0 var(--text)}
-.block-controls{position:absolute;left:-38px;top:5px;display:flex;align-items:center;gap:2px;opacity:0;transition:opacity .12s ease}
-.block-row:hover .block-controls,.block-row:focus-within .block-controls{opacity:1}
+/* Como no Notion: ⠿ e + cabem na margem esquerda e só aparecem ao passar o mouse na linha.
+   Nada fica desenhado por cima do texto enquanto se digita. */
+.block-controls{position:absolute;left:0;right:0;top:0;height:0;opacity:0;pointer-events:none;transition:opacity .12s ease;z-index:2}
+.block-row:hover .block-controls,.block-controls:focus-within{opacity:1}
+.block-row:hover .block-controls>*,.block-controls:focus-within>*{pointer-events:auto}
+/* Como no Notion: + (adicionar bloco abaixo, abre o menu) e ⠿ (clique: opções do bloco; arraste: mover). */
+.block-controls .block-add{position:absolute;left:-44px;top:4px;display:grid;place-items:center;width:22px!important;min-width:0!important;padding:0!important}
+.block-controls .block-grip{position:absolute;left:-22px;top:4px;width:18px!important;min-width:0!important;padding:0!important}
 .block-controls button{border:0;background:transparent;color:var(--muted);cursor:pointer;border-radius:4px;height:24px;min-width:22px;padding:0 3px}
 .block-controls button:hover{background:var(--hover);color:var(--text)}
 .block-grip{cursor:grab!important;font-size:16px}
-.block-controls select{max-width:82px;border:0;background:transparent;color:var(--muted);font-size:10px;opacity:.75}
 .block-text-wrap{display:flex;align-items:flex-start;gap:10px;min-height:32px}
 .block-text-wrap textarea,.block-callout textarea{display:block;flex:1;width:100%;min-height:30px;padding:2px 0;resize:none;overflow:hidden;border:0;outline:0;background:transparent;color:var(--text);font:inherit;line-height:inherit}
 .block-text-wrap textarea::placeholder,.block-callout textarea::placeholder{color:var(--faint)}
+/* Dica só no bloco em foco: a página vazia mostra apenas o título, como no Notion. */
+.block-text-wrap textarea:not(:focus)::placeholder{color:transparent}
 .block-text-wrap.is-heading1 textarea{font-size:1.75em;font-weight:650;line-height:1.3}
 .block-text-wrap.is-heading2 textarea{font-size:1.4em;font-weight:620;line-height:1.35}
 .block-text-wrap.is-heading3 textarea{font-size:1.17em;font-weight:600;line-height:1.45}
@@ -36,10 +45,27 @@
 .syntax-keyword{color:#7355a5;font-weight:600}.syntax-string{color:#71814a}.syntax-comment{color:var(--muted)}.syntax-number{color:#b06b32}
 :root[data-theme="dark"] .syntax-keyword{color:#c2a3ff}:root[data-theme="dark"] .syntax-string{color:#c3d791}:root[data-theme="dark"] .syntax-number{color:#f1b77d}
 .block-row>hr{height:1px;border:0;background:var(--line);margin:14px 0}
+.block-tail{min-height:30vh;cursor:text}
 .block-new{margin:7px 0 0;padding:6px 9px;border:1px solid var(--line);border-radius:5px;color:var(--muted);background:transparent;font:inherit;font-size:13px;cursor:pointer;opacity:.75}
 .block-new:hover{background:var(--hover);color:var(--text);opacity:1}
-.block-command{position:absolute;z-index:30;left:0;top:34px;display:flex;flex-direction:column;max-height:270px;min-width:180px;overflow:auto;padding:5px;border:1px solid var(--line);border-radius:7px;background:var(--bg);box-shadow:0 8px 28px #0002}
-.block-command button{padding:7px 9px;border:0;border-radius:4px;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit;font-size:13px}
-.block-command button:hover,.block-command button[aria-selected=true]{background:var(--hover)}
-.block-command-query,.block-command-empty{padding:7px 9px;color:var(--muted);font-size:12px}
+/* Menu "/" e menu do bloco: ícone em quadradinho, nome, o que faz e o atalho. */
+.block-command{position:absolute;z-index:30;left:0;top:34px;display:flex;flex-direction:column;width:300px;max-height:min(380px,60vh);overflow:auto;overscroll-behavior:contain;padding:4px;border:1px solid var(--line);border-radius:10px;background:var(--bg);box-shadow:0 10px 32px rgb(0 0 0 / .14),0 1px 3px rgb(0 0 0 / .06)}
+.block-command.turn{left:-22px;width:260px}
+.block-command button{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;border:0;border-radius:6px;background:transparent;color:var(--text);text-align:left;cursor:pointer;font:inherit;font-size:14px}
+.block-command.turn button{min-height:34px}
+.block-command button[aria-selected=true]{background:var(--hover)}
+.block-command-icon{flex:none;display:grid;place-items:center;width:34px;height:34px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--soft)}
+.block-command.turn .block-command-icon{width:26px;height:26px;border:0;background:transparent}
+.block-command-text{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.block-command-text small{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.block-command.turn .block-command-text small{display:none}
+.block-command kbd{flex:none;font:11.5px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}
+.block-command button.current .block-command-text span::after{content:" ✓";color:var(--muted)}
+.block-command button.danger{color:#c4443b}.block-command button.danger .block-command-icon{color:#c4443b}
+.block-command-group{padding:8px 8px 3px;color:var(--muted);font-size:11.5px;font-weight:550}
+.block-command-query,.block-command-empty{padding:6px 8px 2px;color:var(--muted);font-size:12px}
+.block-command-query b{color:var(--text);font-weight:550}
+.block-command-empty{padding-bottom:8px}
 @media(prefers-reduced-motion:reduce){.block-controls{transition:none}}
+.block-command:focus{outline:0}
+.block-command:focus-visible{box-shadow:0 10px 32px rgb(0 0 0 / .14),0 0 0 2px color-mix(in srgb,var(--text) 35%,transparent)}
