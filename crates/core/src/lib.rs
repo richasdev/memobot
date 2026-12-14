@@ -660,7 +660,7 @@ impl Store {
             None => self.create_page("Caixa de entrada", None, "")?,
         };
         let timestamp: String = self.conn.query_row(
-            "SELECT strftime('%Y-%m-%d %H:%M:%f', 'now', 'localtime')",
+            "SELECT strftime('%d/%m/%Y %H:%M', 'now', 'localtime')",
             [],
             |row| row.get(0),
         )?;
@@ -1005,7 +1005,7 @@ impl Store {
             legacy.validate()?;
             self.conn.execute(
                 "INSERT INTO page_covers(page_id,src,y)
-                 SELECT id,?2,?3 FROM pages WHERE id=?1
+                 SELECT id,?2,?3 FROM pages WHERE id=?1 AND deleted_at IS NULL
                  ON CONFLICT(page_id) DO NOTHING",
                 params![id, legacy.src, legacy.y],
             )?;
@@ -1013,7 +1013,8 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT src,y FROM page_covers WHERE page_id=?1 AND src IS NOT NULL",
+                "SELECT c.src,c.y FROM page_covers c JOIN pages p ON p.id=c.page_id
+                 WHERE p.id=?1 AND p.deleted_at IS NULL AND c.src IS NOT NULL",
                 [id],
                 |row| {
                     Ok(PageCover {
@@ -1033,7 +1034,7 @@ impl Store {
         let (src, y) = cover.map_or((None, 50.0), |value| (Some(value.src.as_str()), value.y));
         let affected = self.conn.execute(
             "INSERT INTO page_covers(page_id,src,y)
-             SELECT id,?2,?3 FROM pages WHERE id=?1
+             SELECT id,?2,?3 FROM pages WHERE id=?1 AND deleted_at IS NULL
              ON CONFLICT(page_id) DO UPDATE SET src=excluded.src,y=excluded.y",
             params![id, src, y],
         )?;
@@ -1202,5 +1203,7 @@ mod tests {
             db.set_page_cover(&page.id, Some(&edited)),
             Err(CoreError::NotFound)
         ));
+        db.restore_page(&parent.id).unwrap();
+        assert_eq!(db.page_cover(&page.id, None).unwrap(), Some(edited));
     }
 }

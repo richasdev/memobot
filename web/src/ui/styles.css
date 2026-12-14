@@ -61,8 +61,9 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 .caret.open{transform:rotate(90deg)}
 .page-link{flex:1;min-width:0;height:100%;display:flex;align-items:center;padding:0 4px;border:0;background:transparent;color:inherit;text-align:left}
 .page-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.row-actions{display:flex;gap:1px;opacity:0}
-.page-row:hover .row-actions,.page-row:focus-within .row-actions{opacity:1}
+/* Escondidos, os botões não ocupam espaço: o título usa a linha inteira. */
+.row-actions{flex:none;display:flex;gap:1px;width:0;overflow:hidden;opacity:0}
+.page-row:hover .row-actions,.page-row:focus-within .row-actions{width:auto;opacity:1}
 .row-actions button{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:4px;background:transparent;color:var(--muted);font-size:13px}
 .row-actions button[aria-pressed="true"]{color:var(--text)}
 .children{padding-left:14px}
@@ -413,10 +414,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--text);outline-o
 :root[data-font="serif"]{--page-font:ui-serif,"New York",Charter,Georgia,serif}
 :root[data-font="mono"]{--page-font:var(--mono)}
 .editor,.cover-slot{max-width:min(100%,calc(var(--page-width) + 80px))}
-.title-input,.content-input,.reader{font-family:var(--page-font)}
-.content-input,.reader{font-size:var(--page-size);line-height:var(--page-leading)}
+.title-input,.content-input,.block-editor,.reader{font-family:var(--page-font)}
+.content-input,.block-editor,.reader{font-size:var(--page-size);line-height:var(--page-leading)}
 :root[data-font="mono"] .title-input{font-size:34px;letter-spacing:-.02em}
-:root[data-font="mono"] .content-input,:root[data-font="mono"] .reader{font-size:calc(var(--page-size) - 1px)}
+:root[data-font="mono"] .content-input,:root[data-font="mono"] .block-editor,:root[data-font="mono"] .reader{font-size:calc(var(--page-size) - 1px)}
 .cover-actions,.cover-picker{right:max(40px,calc(50% - var(--page-width) / 2))}
 :root[data-sidebar-font="page"] .sidebar{font-family:var(--page-font)}
 :root[data-motion="reduce"] *,:root[data-motion="reduce"] *::before,:root[data-motion="reduce"] *::after{transition:none!important;animation:none!important;scroll-behavior:auto!important}

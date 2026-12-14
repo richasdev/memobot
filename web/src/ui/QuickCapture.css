@@ -2,7 +2,7 @@
 .quick-capture header{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
 .quick-capture header small{font-size:10px;letter-spacing:.1em;color:var(--soft,#707070);font-weight:600}
 .quick-capture h1{font-size:18px;line-height:1.25;margin:6px 0 0;font-weight:650}
-.quick-close{height:28px;width:28px;border:0;border-radius:6px;background:transparent;color:var(--soft,#707070);font-size:22px;line-height:1;cursor:pointer}
+.quick-close{display:grid;place-items:center;padding:0;height:28px;width:28px;border:0;border-radius:6px;background:transparent;color:var(--soft,#707070);cursor:pointer}
 .quick-close:hover{background:var(--hover,#f2f2f2);color:var(--text,#191919)}
 .quick-capture form{display:flex;flex:1;min-height:0;flex-direction:column;gap:12px}
 .quick-capture textarea{box-sizing:border-box;flex:1;min-height:140px;resize:none;border:1px solid var(--line,#dedede);border-radius:8px;padding:14px;background:var(--bg,#fff);color:var(--text,#191919);font:inherit;font-size:15px;line-height:1.6;outline:none}
