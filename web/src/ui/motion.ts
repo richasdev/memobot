@@ -30,3 +30,6 @@ export function fitText(el: HTMLTextAreaElement) {
   el.scrollTop = 0;
   el.style.height = `${to}px`;
 }
+
+export const reduced = () => !motionOn();
+export const spring = { type: "spring", stiffness: 420, damping: 38, mass: 0.9 } as const;

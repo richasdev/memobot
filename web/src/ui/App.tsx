@@ -18,8 +18,10 @@ import { dialog } from "./dialog";
 import { downloadMarkdown, exportBackupMarkdown, exportMarkdown, parseMarkdown, type ImportedPage, type ImportedMarkdown } from "./markdownTransfer";
 import { restoreAllAssets } from "./editor/assets";
 import { QuickCapture } from "./QuickCapture";
-import { enter } from "./motion";
+import { enter, reduced } from "./motion";
 import { loadTemplates, mergeTemplates, saveTemplates, type PageTemplate } from "./templates";
+import { Splash } from "./Splash";
+import { Onboarding, onboardingOpen } from "./Onboarding";
 
 const browserKey = "memobot.pages";
 const isDesktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -158,6 +160,7 @@ export default function App() {
   const [query, setQuery] = createSignal("");
   const [status, setStatus] = createSignal("Salvo");
   const [sidebar, setSidebar] = createSignal(true);
+  const [splash, setSplash] = createSignal(!reduced());
   const [fullscreen, setFullscreen] = createSignal(false);
   const toggleFullscreen = async () => {
     try {
@@ -664,6 +667,7 @@ export default function App() {
     <AIChat context={() => (active() ? { title: title(), content: content() } : null)} onInsert={(text) => { const base = content().trimEnd(); setContent(base ? `${base}\n\n${text}` : text); scheduleSave(); }}/>
     <Show when={ctxMenu()}>{(m) => <EditorContextMenu x={m().x} y={m().y} editor={m().editor} onChange={m().onChange} onClose={() => setCtxMenu(null)} onError={notify}/>}</Show>
     <Show when={toast()}><div class="toast" role="status">{toast()}</div></Show>
+    <Show when={splash()}><Splash onDone={() => setSplash(false)}/></Show><Show when={!splash() && onboardingOpen()}><Onboarding onCreate={() => void create()}/></Show>
     <Show when={prefs()}><SettingsDialog onClose={() => setPrefs(false)} onBackup={backupNow} onRestore={restoreBackup}/></Show>
   </main>;
 }

@@ -1,6 +1,8 @@
 import { For, type JSX, Show, createSignal, onCleanup, onMount } from "solid-js";
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import { appPalette } from "./palette";
+import { openOnboarding } from "../Onboarding";
 import { type AppIconPref, type Settings, canSetAppIcon, defaults, resetSettings, settings, updateSettings } from "./store";
 import iconPautado from "./app-icons/pautado.png";
 import iconCaderno from "./app-icons/caderno.png";
@@ -128,6 +130,15 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
           </Show>
           <Row title="Tema" hint="Sistema segue o macOS."><Segmented label="Tema" value={s().theme} options={[["light", "Claro"], ["dark", "Escuro"], ["system", "Sistema"]]} onChange={(theme) => set({ theme })}/></Row>
           <div class="set-row column">
+            <div class="set-text"><strong>Cor do app</strong><span>Seleção, foco, página aberta, tarefas e botões principais. “Tinta” mantém o preto e branco.</span></div>
+            <div class="accent-grid" role="radiogroup" aria-label="Cor do app">
+              <button role="radio" class="accent-swatch ink" aria-checked={!s().accent} title="Tinta (padrão)" aria-label="Tinta, padrão" onClick={() => set({ accent: "" })}/>
+              <For each={appPalette}>{([name, hex]) => <button role="radio" class="accent-swatch" style={{ "--sw": hex }} aria-checked={s().accent.toLowerCase() === hex} title={name} aria-label={name} onClick={() => set({ accent: hex })}/>}</For>
+              <label class="accent-swatch custom" classList={{ on: !!s().accent && !appPalette.some(([, hex]) => hex === s().accent.toLowerCase()) }} title="Escolher outra cor" style={{ "--sw": s().accent || "#888888" }}><input type="color" aria-label="Escolher outra cor" value={s().accent || "#2563eb"} onInput={(e) => set({ accent: e.currentTarget.value })}/><span aria-hidden="true">＋</span></label>
+            </div>
+          </div>
+          <Row title="Tingir o fundo" hint="Mistura um pouco da cor no papel e na barra lateral."><Segmented label="Tingir o fundo" value={s().accent ? s().tint : "none"} options={[["none", "Não"], ["leve", "Leve"], ["medio", "Médio"], ["forte", "Forte"]]} onChange={(tint) => set({ tint, ...(s().accent ? {} : { accent: appPalette[15][1] }) })}/></Row>
+          <div class="set-row column">
             <div class="set-text"><strong>Fonte das páginas</strong></div>
             <div class="font-cards" role="radiogroup" aria-label="Fonte das páginas">
               <For each={[["sans", "Padrão"], ["serif", "Serifa"], ["mono", "Mono"]] as [Settings["font"], string][]}>{([v, l]) =>
@@ -166,6 +177,7 @@ export function SettingsDialog(props: { onClose: () => void; onBackup: () => Pro
 
         <Show when={section() === "atalhos"}>
           <ul class="shortcut-list"><For each={shortcuts}>{([k, d]) => <li><span>{d}</span><kbd>{k}</kbd></li>}</For></ul>
+          <Row title="Boas-vindas" hint="Mostra de novo o tour inicial."><button class="ghost strong" onClick={() => { props.onClose(); openOnboarding(); }}>Rever tour</button></Row>
         </Show>
 
         <footer class="set-foot">
