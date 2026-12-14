@@ -12,18 +12,36 @@ const chapterOf = (p: number) => bounds.reduce((c, b, i) => (p >= b ? i : c), 0)
 function StoryCanvas({ progress, db }: { progress: MotionValue<number>; db: string }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<StoryScene | null>(null);
+  const label = useRef(db);
   useEffect(() => {
-    let alive = true; const canvas = ref.current!;
+    label.current = db;
+    scene.current?.setLabels(db);
+  }, [db]);
+  useEffect(() => {
+    let alive = true;
+    let visible = false;
+    const canvas = ref.current!;
+    const fallback = () => { if (alive) markNoGl(); };
+    canvas.addEventListener("webglcontextlost", fallback);
     import("./scene").then(({ createStoryScene }) => {
       if (!alive) return;
-      try { scene.current = createStoryScene(canvas, db); scene.current.setProgress(progress.get()); }
-      catch { markNoGl(); }
-    }).catch(markNoGl);
-    const io = new IntersectionObserver(([e]) => scene.current?.setActive(e.isIntersecting));
+      scene.current = createStoryScene(canvas, label.current);
+      scene.current.setProgress(progress.get());
+      scene.current.setActive(visible);
+    }).catch(fallback);
+    const io = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      scene.current?.setActive(visible);
+    });
     io.observe(canvas);
-    return () => { alive = false; io.disconnect(); scene.current?.dispose(); scene.current = null; };
+    return () => {
+      alive = false;
+      io.disconnect();
+      canvas.removeEventListener("webglcontextlost", fallback);
+      scene.current?.dispose();
+      scene.current = null;
+    };
   }, []);
-  useEffect(() => { scene.current?.setLabels(db); }, [db]);
   useMotionValueEvent(progress, "change", (v) => scene.current?.setProgress(v));
   return <canvas ref={ref} className="story-canvas" aria-hidden="true" />;
 }
